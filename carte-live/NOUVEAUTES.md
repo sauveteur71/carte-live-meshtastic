@@ -4,7 +4,20 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
-- `/api/public/statistiques` : compteurs agrégés publics (nœuds, actifs, passerelles, liens), accessibles en cross-origin, pour affichage en dehors de la carte elle-même.
+## 2.41.0
+
+### 🖱️ Menu clic droit enrichi, et coordonnées UTM
+- **Le menu contextuel de la carte (clic droit) gagne six actions de lecture rapide**, avant les actions déjà existantes (couverture, relier, profil) : centrer/zoomer sur le point, copier un lien qui rouvre la carte dessus, lire l'altitude du point (sans lancer un calcul de couverture complet), trouver le nœud Meshtastic/MeshCore le plus proche, afficher la commune du point, et exporter le point en GPX. Le menu reste générique et réutilisable pour de futures actions.
+- **Les coordonnées UTM rejoignent GPS/DMS/DFCI** partout où ces formats s'affichaient déjà (fiches de nœuds, sites, points hauts…), pas seulement dans le nouveau menu.
+
+### 📊 Compteur public pour affichage externe
+- Nouvel endpoint `/api/public/statistiques` : compteurs agrégés seulement (nœuds, actifs, passerelles, liens), sans aucune donnée nominative, pensé pour afficher un chiffre « en direct » sur une page extérieure à la carte (site vitrine).
+
+### 📱 Android : l'APK est de nouveau jointe à chaque version
+- Le pipeline qui construit l'APK (et le paquet Google Play) à chaque modification du dossier Android est relié aux versions publiées, comme c'est déjà le cas côté édition Monde — il existait un dossier Android dans ce dépôt, mais sans workflow pour le construire automatiquement.
+
+### 🤝 Gouvernance du dépôt
+- Ajout des fichiers attendus d'un dépôt open source actif : guide de contribution, politique de sécurité, modèles d'issue (bug / fonctionnalité) et de pull request.
 
 ## 2.40.0
 
