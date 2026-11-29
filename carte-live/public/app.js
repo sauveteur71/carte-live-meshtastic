@@ -115,6 +115,28 @@ function dms(v, pos, neg) {
   const a = Math.abs(v), d = Math.floor(a), mf = (a - d) * 60, m = Math.floor(mf), sec = (mf - m) * 60;
   return `${d}°${String(m).padStart(2, '0')}′${sec.toFixed(1).padStart(4, '0').replace('.', ',')}″${v >= 0 ? pos : neg}`;
 }
+// WGS84 (degrés) → UTM : zone, lettre de bande MGRS, easting/northing (mètres). Formules de Snyder (USGS),
+// précision décamétrique largement suffisante pour repérer un point sur une carte ou donner une position radio.
+// Valable de 80°S à 84°N (hors Universal Polar Stereographic aux pôles, non utilisé en métropole/outre-mer proche).
+function versUtm(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -80 || lat > 84) return null;
+  const a = 6378137, f = 1 / 298.257223563, e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9996, rad = Math.PI / 180;
+  const zone = Math.floor((lon + 180) / 6) + 1;
+  const lon0 = (zone - 1) * 6 - 180 + 3;
+  const phi = lat * rad, lam = (lon - lon0) * rad;
+  const s = Math.sin(phi), c = Math.cos(phi), t = Math.tan(phi);
+  const N = a / Math.sqrt(1 - e2 * s * s);
+  const T = t * t, C = ep2 * c * c, A = c * lam;
+  const M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * phi
+    - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * phi)
+    + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * phi)
+    - (35 * e2 ** 3 / 3072) * Math.sin(6 * phi));
+  const x = k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120) + 500000;
+  let y = k0 * (M + N * t * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720));
+  if (lat < 0) y += 10000000; // hémisphère sud : origine Nord décalée (convention UTM)
+  const bande = 'CDEFGHJKLMNPQRSTUVWXX'[Math.min(20, Math.max(0, Math.floor((lat + 80) / 8)))]; // bandes MGRS (sans I ni O)
+  return { zone, bande, x, y, texte: `${zone}${bande} ${Math.round(x)} ${Math.round(y)}` };
+}
 function blocCoords(lat, lon, opts = {}) {
   if (lat == null || lon == null) return '';
   const dec = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
@@ -122,6 +144,7 @@ function blocCoords(lat, lon, opts = {}) {
   return `<div class="coords">
     <div class="coords-l"><span>GPS</span><b class="mono">${dec}</b><button class="mini" data-copier="${dec}" title="Copier les coordonnées décimales">Copier</button></div>
     <div class="coords-l"><span>DMS</span><b class="mono">${sexa}</b><button class="mini" data-copier="${sexa}" title="Copier en degrés, minutes, secondes">Copier</button></div>
+    ${(() => { const u = versUtm(lat, lon); return u ? `<div class="coords-l"><span title="Projection UTM (zone, est, nord)">UTM</span><b class="mono">${u.texte}</b><button class="mini" data-copier="${u.texte}" title="Copier les coordonnées UTM">Copier</button></div>` : ''; })()}
     ${(() => { const d = window.DFCI && DFCI.versDfci(lat, lon); return d ? `<div class="coords-l"><span title="Carroyage DFCI (carreau de 2 km et zone 1 à 5)">DFCI</span><b class="mono">${d}</b><button class="mini" data-copier="${d}" title="Copier le code DFCI">Copier</button></div>` : ''; })()}
     <div class="coords-l liens-carto">${opts.alt != null ? `<span>Alt.</span><b>${Math.round(opts.alt)} m</b>` : ''}
       <a href="https://cartes.gouv.fr/explorer-les-cartes/?c=${lon.toFixed(5)},${lat.toFixed(5)}&z=16&l=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2$GEOPORTAIL:OGC:WMTS(1;1;0)&permalink=yes" target="_blank" rel="noopener" title="Carte IGN sur cartes.gouv.fr (remplace le Géoportail)">cartes.gouv.fr</a>
@@ -150,17 +173,79 @@ document.addEventListener('click', async (e) => {
     if (rb) rb.onclick = () => { if (etat.coucheCouverture) etat.coucheCouverture.remove(); precedente.addTo(carte); etat.coucheCouverture = precedente; d.remove(); };
   }
 });
-document.addEventListener('click', async (e) => {
+// Copie un texte dans le presse-papiers (avec repli manuel si l'API est indisponible) et affiche brièvement
+// une confirmation sur le bouton qui a déclenché la copie. Fonction partagée par tous les boutons « Copier ».
+async function copierPresse(texte, bouton) {
+  try { await navigator.clipboard.writeText(texte); } catch {
+    const ta = document.createElement('textarea'); ta.value = texte; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch { /* ignore */ } ta.remove();
+  }
+  if (!bouton) return;
+  const ancien = bouton.textContent; bouton.textContent = 'Copié ✓'; setTimeout(() => (bouton.textContent = ancien), 1200);
+}
+document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-copier]');
   if (!b) return;
   e.stopPropagation();
-  const t = b.dataset.copier;
-  try { await navigator.clipboard.writeText(t); } catch {
-    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); } catch { /* ignore */ } ta.remove();
-  }
-  const ancien = b.textContent; b.textContent = 'Copié ✓'; setTimeout(() => (b.textContent = ancien), 1200);
+  copierPresse(b.dataset.copier, b);
 }, true);
+
+// ---- Menu contextuel (clic droit) sur la carte -----------------------------------------
+// Générique et réutilisable : affiche les coordonnées du point (GPS, DMS, UTM, DFCI, liens cartographiques via
+// blocCoords) puis une liste d'actions fournie par l'appelant. Chaque entrée est l'une de ces trois formes :
+//   { libelle, action }  : bouton classique, le menu se referme puis action() est appelée ;
+//   { libelle, copier }  : bouton « copier » (texte fixe, ou fonction recalculée au clic) — copie dans le
+//                          presse-papiers, le menu reste ouvert, confirmation « Copié ✓ » sur le bouton ;
+//   { libelle, async }   : bouton qui lance async(bouton) (une fonction qui peut être asynchrone) ; le menu reste
+//                          ouvert pendant l'opération, à charge pour async() de mettre à jour le texte du bouton
+//                          (résultat, ou message d'erreur) — utile pour une lecture rapide (altitude, commune…).
+// D'autres écrans pourront appeler cette fonction pour leurs propres actions au clic droit sans dupliquer la
+// mise en forme du menu.
+function menuContextuelCarte(latlng, entrees) {
+  const div = L.DomUtil.create('div', 'menu-contexte');
+  div.innerHTML = blocCoords(latlng.lat, latlng.lng)
+    + entrees.map((it, i) => `<button data-i="${i}">${esc(it.libelle)}</button>`).join('');
+  const pop = L.popup({ closeButton: false, className: 'popup-contexte' }).setLatLng(latlng).setContent(div).openOn(carte);
+  div.onclick = async (ev) => {
+    const b = ev.target.closest('button[data-i]');
+    if (!b) return;
+    const it = entrees[Number(b.dataset.i)];
+    if (it.copier) { copierPresse(typeof it.copier === 'function' ? it.copier() : it.copier, b); return; }
+    if (it.async) {
+      if (b.disabled) return;
+      b.disabled = true;
+      try { await it.async(b); } catch (e) { b.textContent = '⚠ ' + e.message; } finally { b.disabled = false; }
+      return;
+    }
+    carte.closePopup(pop);
+    it.action();
+  };
+  // Échap ferme le menu (en plus de la fermeture déjà automatique au clic ailleurs sur la carte)
+  const surEchap = (ev) => { if (ev.key === 'Escape') carte.closePopup(pop); };
+  document.addEventListener('keydown', surEchap);
+  pop.on('remove', () => document.removeEventListener('keydown', surEchap));
+  return pop;
+}
+// Nœud (Meshtastic ou MeshCore) le plus proche d'un point : centre la carte dessus et ouvre sa fiche
+function noeudLePlusProche(lat, lon) {
+  let meilleur = null, meilleureD = Infinity;
+  for (const n of etat.noeuds.values()) {
+    if (n.lat == null) continue;
+    const d = distanceKm({ lat, lon }, n);
+    if (d < meilleureD) { meilleureD = d; meilleur = { reseau: 'mt', lat: n.lat, lon: n.lon, id: n.num }; }
+  }
+  if (typeof mc !== 'undefined' && mc.noeuds) {
+    for (const n of mc.noeuds.values()) {
+      if (n.lat == null) continue;
+      const d = distanceKm({ lat, lon }, n);
+      if (d < meilleureD) { meilleureD = d; meilleur = { reseau: 'mc', lat: n.lat, lon: n.lon, id: n.cle }; }
+    }
+  }
+  if (!meilleur) { alert('Aucun nœud positionné sur la carte pour l’instant.'); return; }
+  carte.flyTo([meilleur.lat, meilleur.lon], Math.max(carte.getZoom(), 13), { duration: 0.6 });
+  if (meilleur.reseau === 'mt') ouvrirFiche(meilleur.id);
+  else if (typeof mcOuvrirFiche === 'function') mcOuvrirFiche(meilleur.id);
+}
 
 // Fichier GPX (points de passage) pour un GPS ou une appli de randonnée
 function telechargerGpx(nomFichier, points) {
@@ -6541,26 +6626,45 @@ function brancherInterface() {
     basculerMode(null);
     if (m === 'couvrir') { etat.ciblesMulti = null; couvrirPoint(e.latlng); } else couvertureIci(e.latlng, Number($('#relief-hs') ? $('#relief-hs').value : 6) || 6);
   });
-  // Clic droit : menu rapide sur n'importe quel lieu
+  // Clic droit : menu rapide sur n'importe quel lieu (coordonnées + actions, voir menuContextuelCarte)
   carte.on('contextmenu', (e) => {
-    const div = L.DomUtil.create('div', 'menu-contexte');
     const lat = e.latlng.lat, lon = e.latlng.lng;
-    div.innerHTML = `<div class="ctx-coords"><b class="mono">${lat.toFixed(5)}, ${lon.toFixed(5)}</b><button class="mini" data-copier="${lat.toFixed(5)}, ${lon.toFixed(5)}">Copier</button></div>${etat.membre ? (masquee('signalements') ? '' : '<button data-a="signaler">🚩 Signaler un événement ici</button>') + '<button data-a="partager">📍 Partager ce point dans un message</button>' : ''}<button data-a="ici">Couverture depuis ici</button><button data-a="couvrir">Couvrir ce point (4 points hauts)</button><button data-a="relier">${etat.modeCarte === 'relier' && etat.relierA ? 'Relier jusqu’ici (arrivée)' : 'Relier depuis ici (relais nécessaires)'}</button><button data-a="profil">${etat.modeProfil && etat.modeProfil.a ? 'Profil jusqu’ici (point B)' : 'Profil depuis ici (point A)'}</button>`;
-    const pop = L.popup({ closeButton: false, className: 'popup-contexte' }).setLatLng(e.latlng).setContent(div).openOn(carte);
-    div.onclick = (ev) => {
-      const a = ev.target.closest('button');
-      if (!a) return;
-      carte.closePopup(pop);
-      if (a.dataset.a === 'partager') { partagerPoint(lat, lon); return; }
-      if (a.dataset.a === 'signaler') { formSignalement(lat, lon); return; }
-      if (a.dataset.a === 'profil') {
-        if (!etat.modeProfil) $('#btn-profil').click();
-        choisirPointProfil({ lat: e.latlng.lat, lon: e.latlng.lng, nom: `Point ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`, h: 3 });
-      } else if (a.dataset.a === 'relier') { if (etat.modeCarte !== 'relier') { etat.relierA = null; basculerMode('relier'); } choisirPointRelier(e.latlng); }
-      else if (a.dataset.a === 'couvrir-plus') ajouterCible(e.latlng);
-      else if (a.dataset.a === 'couv-plus') ajouterSiteCouverture(e.latlng);
-      else if (a.dataset.a === 'ici') couvertureIci(e.latlng, 6); else { etat.ciblesMulti = null; couvrirPoint(e.latlng); }
-    };
+    const entrees = [];
+    // --- Lecture rapide du point (pas de nouvel état) ---------------------------------------
+    entrees.push({ libelle: '🎯 Centrer / zoomer ici', action: () => carte.setView([lat, lon], Math.max(carte.getZoom(), 15)) });
+    entrees.push({ libelle: '🔗 Copier un lien vers ce point', copier: () => `${location.origin}${location.pathname}?vue=${lat.toFixed(5)},${lon.toFixed(5)},${carte.getZoom()}` });
+    entrees.push({
+      libelle: '⛰ Altitude de ce point',
+      async: async (b) => {
+        const r = await api(`/api/relief/altitude?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
+        b.textContent = r.alt != null ? `⛰ Altitude : ${r.alt} m` : '⛰ Altitude inconnue ici (relief pas encore chargé)';
+      },
+    });
+    entrees.push({ libelle: '📡 Nœud le plus proche', action: () => noeudLePlusProche(lat, lon) });
+    entrees.push({
+      libelle: '🏘 Commune de ce point',
+      async: async (b) => {
+        const r = await api(`/api/commune?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
+        b.textContent = r.nom ? `🏘 ${r.nom}${r.codeDepartement ? ' (' + r.codeDepartement + ')' : ''}` : '🏘 Commune introuvable (hors de France ?)';
+      },
+    });
+    entrees.push({ libelle: '🗺 Exporter ce point (GPX)', action: () => telechargerGpx('point.gpx', [{ lat, lon, nom: `Point ${lat.toFixed(4)}, ${lon.toFixed(4)}` }]) });
+    // --- Actions de la carte (nouvel état, outils déjà existants) ---------------------------
+    if (etat.membre) {
+      if (!masquee('signalements')) entrees.push({ libelle: '🚩 Signaler un événement ici', action: () => formSignalement(lat, lon) });
+      entrees.push({ libelle: '📍 Partager ce point dans un message', action: () => partagerPoint(lat, lon) });
+    }
+    entrees.push({ libelle: 'Couverture depuis ici', action: () => couvertureIci(e.latlng, 6) });
+    entrees.push({ libelle: 'Couvrir ce point (4 points hauts)', action: () => { etat.ciblesMulti = null; couvrirPoint(e.latlng); } });
+    entrees.push({
+      libelle: etat.modeCarte === 'relier' && etat.relierA ? 'Relier jusqu’ici (arrivée)' : 'Relier depuis ici (relais nécessaires)',
+      action: () => { if (etat.modeCarte !== 'relier') { etat.relierA = null; basculerMode('relier'); } choisirPointRelier(e.latlng); },
+    });
+    entrees.push({
+      libelle: etat.modeProfil && etat.modeProfil.a ? 'Profil jusqu’ici (point B)' : 'Profil depuis ici (point A)',
+      action: () => { if (!etat.modeProfil) $('#btn-profil').click(); choisirPointProfil({ lat, lon, nom: `Point ${lat.toFixed(4)}, ${lon.toFixed(4)}`, h: 3 }); },
+    });
+    menuContextuelCarte(e.latlng, entrees);
   });
   document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (etat.modeCarte) basculerMode(null); else if (etat.modeProfil) $('#btn-profil').click(); });
   $('#sel-zone').onchange = (e) => { etat.zoneMode = e.target.value; appliquerZone(true); if (typeof mcRedessiner === 'function') { mc.emprise = null; mcRedessiner(); mcMajAlertes(); } };

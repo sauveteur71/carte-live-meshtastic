@@ -1535,6 +1535,7 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     optimiserRelais,
     evaluerEmplacements,
     etatRealisme: () => realisme.etat(),
+    altitude: alt, // lecture directe du MNT déjà en mémoire (pas de calcul de couverture)
     couvrirPoint,
     couvrirPoints,
     relierPoints,

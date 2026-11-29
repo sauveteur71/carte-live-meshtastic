@@ -761,6 +761,18 @@ app.post('/api/relief/cache', async (req, res) => {
   res.json({ ok: true, purge, ...etatCacheRelief() });
 });
 app.get('/api/relief/etat', (req, res) => res.json({ ...R(req).etat(), emprise: R(req).emprise() }));
+// Altitude d'un point isolé (menu contextuel de la carte) : lecture directe du MNT déjà en mémoire, sans
+// lancer de calcul de couverture. Le relief grossier (en attendant le MNT précis) est accepté : une altitude
+// approchée tout de suite vaut mieux qu'une attente de plusieurs minutes pour ce simple affichage.
+app.get('/api/relief/altitude', async (req, res) => {
+  const lat = Number(req.query.lat), lon = Number(req.query.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ erreur: 'Point invalide' });
+  const RR = R(req, { lat, lon });
+  await reliefPret(RR, 4000, true);
+  if (!RR.pret() && !(RR.utilisable && RR.utilisable())) return res.json({ alt: null });
+  const a = RR.altitude(lat, lon);
+  res.json({ alt: Number.isFinite(a) ? Math.round(a) : null });
+});
 app.get('/api/relief/sommets', (req, res) => {
   res.json(R(req).sommets().map((s) => ({ id: s.id, nom: s.nom, lat: s.lat, lon: s.lon, alt: s.alt, source: s.source, dominance: s.dominance, dansZone: s.dansZone, couverturePct: s.couverturePct, couvertureKm2: s.couvertureKm2, rang: s.rang, rangPlan: s.rangPlan, acces: s.acces || null })));
 });
@@ -1069,6 +1081,24 @@ app.get('/api/recherche', async (req, res) => {
   res.json(r);
 });
 
+// Commune d'un point (API Géo de l'État, geo.api.gouv.fr), pour le menu contextuel de la carte. Mise en cache
+// en mémoire (arrondi à 3 décimales, ≈ 100 m) : une commune ne change pas, inutile de refaire l'appel à chaque clic.
+const cacheCommune = new Map();
+app.get('/api/commune', async (req, res) => {
+  const lat = Number(req.query.lat), lon = Number(req.query.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ erreur: 'Point invalide' });
+  const cle = lat.toFixed(3) + ',' + lon.toFixed(3);
+  const c = cacheCommune.get(cle);
+  if (c) return res.json(c);
+  try {
+    const r = await fetch(`https://geo.api.gouv.fr/communes?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&fields=nom,codeDepartement`, { signal: AbortSignal.timeout(8000) });
+    const j = r.ok ? await r.json() : [];
+    const sortie = j[0] ? { nom: j[0].nom, codeDepartement: j[0].codeDepartement } : { nom: null, codeDepartement: null };
+    cacheCommune.set(cle, sortie);
+    if (cacheCommune.size > 2000) cacheCommune.delete(cacheCommune.keys().next().value);
+    res.json(sortie);
+  } catch (e) { res.status(503).json({ erreur: 'Service commune injoignable : ' + e.message }); }
+});
 app.get('/api/rejeu', (req, res) => {
   const fin = Number(req.query.fin) || Date.now();
   const debut = Math.max(Number(req.query.debut) || fin - 24 * 3600000, fin - 48 * 3600000);

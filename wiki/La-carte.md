@@ -105,7 +105,7 @@ La carte signale dans les alertes un nœud qui continue d'envoyer sa position al
 ## Carroyage DFCI
 Le carroyage DFCI des pompiers (forêts, secours) est intégré à la carte :
 - **Couches ▾ › Carroyage DFCI** : la grille s'affiche selon le zoom (carrés de 100 km, de 20 km, carreaux de 2 km, puis les 5 zones de 1 km au plus près), avec le code de chaque carré.
-- **Coordonnées** : partout où la carte donne des coordonnées (clic droit, fiche d'un nœud, recherche), le **code DFCI** du point s'affiche avec un bouton *Copier* (ex. `HF20B2.1`).
+- **Coordonnées** : partout où la carte donne des coordonnées (clic droit, fiche d'un nœud, recherche), le **code DFCI** du point s'affiche avec un bouton *Copier* (ex. `HF20B2.1`), à côté des coordonnées GPS (degrés décimaux), DMS (degrés/minutes/secondes) et UTM.
 - **Recherche** : tapez un code (`HF20B2`, `HF20B2.1` ou seulement `HF20`) dans la barre de recherche : la carte se centre dessus et trace le carré.
 - **Signalements** : le message envoyé en LoRa et la main courante donnent aussi le code DFCI.
 
@@ -122,7 +122,16 @@ Un clic droit (ou un appui long sur téléphone) sur un nœud, dans une liste ou
 - 🧭 chemin depuis le companion (MeshCore, membre) : voir [[MeshCore]] ;
 - 🗑 **supprimer ce nœud** (administrateur) : pour un nœud qui n'existe plus. Il disparaît de la carte et de la base (positions, télémétrie, liaisons) ; un nœud MeshCore est aussi retiré des contacts du companion. S'il émet encore, il réapparaîtra à sa prochaine annonce.
 
-Le clic droit ailleurs sur la carte garde son menu habituel : couverture, profil, partage du point…
+Le clic droit ailleurs sur la carte garde son menu habituel, enrichi : il affiche d'abord les coordonnées du point cliqué (GPS, DMS, UTM, DFCI, chacune avec un bouton *Copier*) et des liens *cartes.gouv.fr* / *Google Maps* / GPS du téléphone, puis une liste d'actions :
+- 🎯 **Centrer / zoomer ici** ;
+- 🔗 **Copier un lien vers ce point** (rouvre la carte centrée dessus, zoom compris) ;
+- ⛰ **Altitude de ce point** (lecture directe dans le relief déjà en mémoire, aucun calcul de couverture) ;
+- 📡 **Nœud le plus proche** (Meshtastic ou MeshCore) : centre la carte dessus et ouvre sa fiche ;
+- 🏘 **Commune de ce point** (via l'API Géo de l'État) ;
+- 🗺 **Exporter ce point (GPX)** ;
+- puis les actions déjà connues : signaler, partager, couverture, couvrir ce point, relier, profil de relief (cliquez ensuite un nœud ou un point quelconque pour le point B).
+
+Échap ou un clic ailleurs referme le menu ; un clic sur un bouton *Copier* (coordonnées, lien) laisse le menu ouvert et affiche « Copié ✓ ».
 
 ## Liste des nœuds
 La liste Meshtastic, comme celle de MeshCore, peut être rangée **par type** (▦ Par type) : relais, clients, clients muets, traceurs, inconnus, chaque groupe se repliant d'un clic. L'état est gardé dans le navigateur.
