@@ -111,6 +111,43 @@ test('MeshCore : hachage identique pour la même trame', () => {
   assert.notEqual(mc.decoderPaquet(ANNONCE).hachage, mc.decoderPaquet(CHEMIN).hachage);
 });
 
+// Anticipation du nouveau format de chemin « path-mode 3 » du firmware MeshCore (branche new-direct-mode,
+// pas encore sur leur dev) : un 2e octet d'en-tête de chemin porte la vraie taille de hachage + un score mini.
+test('MeshCore : chemin « path-mode 3 » (en-tête de chemin sur 2 octets)', () => {
+  const entete = (8 << 2) | 1; // version 1, type PATH (8), route FLOOD (1)
+  const octetCheminB1 = (3 << 6) | 2; // signale le nouveau format + 2 sauts
+  const octetCheminB2 = (1 << 6) | 5; // taille de hachage réelle = 2 (code 1), score mini du chemin = 5
+  const chemin = Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]); // 2 sauts × 2 octets de hachage
+  const charge = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+  const trame = Buffer.concat([Buffer.from([entete, octetCheminB1, octetCheminB2]), chemin, charge]);
+  const p = mc.decoderPaquet(trame.toString('hex'));
+  assert.equal(p.valide, true);
+  assert.equal(p.type, 'PATH');
+  assert.equal(p.tailleHachage, 2);
+  assert.equal(p.scoreMinChemin, 5);
+  assert.deepEqual(p.chemin, ['AABB', 'CCDD']);
+  assert.equal(p.contenu.vers, '01');
+  assert.equal(p.contenu.de, '02');
+
+  // Bits réservés (4-5 du 2e octet) non nuls : en-tête de chemin invalide
+  const octetCheminB2Invalide = (1 << 6) | (1 << 4) | 5;
+  const trameInvalide = Buffer.concat([Buffer.from([entete, octetCheminB1, octetCheminB2Invalide]), chemin, charge]);
+  assert.equal(mc.decoderPaquet(trameInvalide.toString('hex')).valide, false);
+});
+
+test('MeshCore : paquet TRACE décodé sans plantage (hachage sur longueur de chemin logique, uint16 firmware)', () => {
+  const entete = (9 << 2) | 1; // version 1, type TRACE (9), route FLOOD (1)
+  const octetChemin = (0 << 6) | 2; // ancien format : taille de hachage 1 (non utilisée pour TRACE), 2 sauts
+  const snr = Buffer.from([0x0a, 0x14]); // 2 octets de SNR, un par saut
+  const charge = Buffer.concat([Buffer.from([0x04, 0x03, 0x02, 0x01, 0, 0, 0, 0, 0x00])]); // étiquette, auth, drapeaux
+  const trame = Buffer.concat([Buffer.from([entete, octetChemin]), snr, charge]);
+  const p = mc.decoderPaquet(trame.toString('hex'));
+  assert.equal(p.valide, true);
+  assert.equal(p.type, 'TRACE');
+  assert.match(p.hachage, /^[0-9A-F]{16}$/);
+  assert.equal(p.contenu.etiquette, '01020304');
+});
+
 // Message du canal Public chiffré comme par le firmware : AES-128-ECB, MAC = HMAC-SHA256(secret ‖ 16 zéros)
 function messagePublic(texte) {
   const c = PUBLIC[0];

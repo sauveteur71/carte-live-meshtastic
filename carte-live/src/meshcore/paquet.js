@@ -73,11 +73,14 @@ function dechiffrerCanal(charge, canaux) {
   return null;
 }
 
-// Hachage du paquet (identique au firmware) : SHA-256(type [+ longueur du chemin pour TRACE] + charge), 8 premiers octets
+// Hachage du paquet (identique au firmware) : SHA-256(type [+ longueur du chemin pour TRACE] + charge), 8 premiers octets.
+// Côté firmware, path_len est un uint16_t (struct Packet) : pour un paquet TRACE, calculatePacketHash() hache
+// sizeof(path_len) = 2 octets (little-endian). L'octet fort vaut toujours 0 (taille de hachage max 4 → valeur
+// logique max 255), mais il doit tout de même être haché pour retomber sur le même condensé que le firmware.
 function hachagePaquet(type, octetChemin, charge) {
   const h = crypto.createHash('sha256');
   h.update(Buffer.from([type]));
-  if (type === 9) h.update(Buffer.from([octetChemin]));
+  if (type === 9) h.update(Buffer.from([octetChemin & 0xff, 0]));
   h.update(charge);
   return h.digest().subarray(0, 8).toString('hex').toUpperCase();
 }
@@ -147,8 +150,19 @@ function decoderPaquet(brut, canaux = []) {
     i = 5;
   }
   const octetChemin = b[i++];
-  const nbSauts = octetChemin & 0x3f, codeTaille = octetChemin >> 6;
-  if (codeTaille === 3) return { valide: false, erreur: 'taille de hachage réservée', taille: b.length };
+  const nbSauts = octetChemin & 0x3f;
+  let codeTaille = octetChemin >> 6;
+  let scoreMinChemin = null;
+  if (codeTaille === 3) {
+    // Nouveau format de chemin (« path-mode 3 ») : un 2e octet suit. Ses 2 bits hauts donnent la vraie
+    // taille de hachage (celle du 1er octet ne sert plus qu'à signaler ce nouveau format), ses 4 bits bas
+    // le score minimal du chemin (ajusté par chaque répéteur), ses bits 4-5 sont réservés (doivent valoir 0).
+    if (i >= b.length) return { valide: false, erreur: 'en-tête de chemin tronqué', taille: b.length };
+    const ph = b[i++];
+    if ((ph >> 4) & 0x03) return { valide: false, erreur: 'en-tête de chemin invalide', taille: b.length };
+    codeTaille = ph >> 6;
+    scoreMinChemin = ph & 0x0f;
+  }
   const tailleHachage = codeTaille + 1;
   // TRACE : le champ chemin contient les SNR mesurés à chaque saut (1 octet chacun), pas des hachages
   const octetsChemin = type === 'TRACE' ? nbSauts : nbSauts * tailleHachage;
@@ -156,12 +170,15 @@ function decoderPaquet(brut, canaux = []) {
   const cheminBrut = b.subarray(i, i + octetsChemin);
   i += octetsChemin;
   const charge = b.subarray(i);
+  // Valeur « logique » du champ chemin (taille de hachage + nombre de sauts), identique à l'octet brut en
+  // ancien format ; reconstruite en format « path-mode 3 » pour retomber sur ce que hache le firmware.
+  const octetCheminLogique = (codeTaille << 6) | nbSauts;
   const p = {
     valide: true, taille: b.length, entete, route, routeFr: ROUTES_FR[route], type, typeFr: TYPES_FR[type] || type, cleType: CLES[type] || 'autre', version,
-    transport, octetChemin, tailleHachage, chemin: [], charge: hex(charge), tailleCharge: charge.length,
+    transport, octetChemin, tailleHachage, scoreMinChemin, chemin: [], charge: hex(charge), tailleCharge: charge.length,
     // Étiquette de région : nom trouvé, « ? » si inconnue, « - » pour une inondation sans région
     region: transport && transport[0] ? (regionDuCode(typeN, charge, transport[0]) || '?') : routeN === 1 ? '-' : null,
-    hachage: hachagePaquet(typeN, octetChemin, charge), contenu: {},
+    hachage: hachagePaquet(typeN, octetCheminLogique, charge), contenu: {},
   };
   if (type === 'TRACE') {
     p.snrChemin = [...cheminBrut].map((x) => (x > 127 ? x - 256 : x) / 4);
