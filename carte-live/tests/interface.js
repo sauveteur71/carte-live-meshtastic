@@ -405,6 +405,8 @@ async function essaiRejoindre(navig, cookie) {
   const entetes = { Cookie: `${cookie.name}=${cookie.value}`, 'Content-Type': 'application/json' };
   const avant = await fetch(BASE + '/api/rejoindre');
   if (avant.status === 404) ok('page Rejoindre : non publiée par défaut'); else ko('page Rejoindre publiée sans action de l’administrateur');
+  const annuaireAvant = await fetch(BASE + '/api/public/rejoindre');
+  if (annuaireAvant.status === 404) ok('annuaire public des canaux : rien tant que non publié'); else ko('annuaire public des canaux : exposé sans publication (' + annuaireAvant.status + ')');
   const refus = await fetch(BASE + '/api/rejoindre/reglages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   if (refus.status === 401 || refus.status === 403) ok('page Rejoindre : réglages refusés sans compte'); else ko('page Rejoindre : réglages acceptés sans compte (' + refus.status + ')');
   const mauvais = await fetch(BASE + '/api/rejoindre/reglages', { method: 'POST', headers: entetes, body: JSON.stringify({ lienCanal: 'https://exemple.fr/x' }) });
@@ -412,6 +414,9 @@ async function essaiRejoindre(navig, cookie) {
   const lien = 'https://meshtastic.org/e/#CgMSAQESBggBQANIAQ';
   const e = await fetch(BASE + '/api/rejoindre/reglages', { method: 'POST', headers: entetes, body: JSON.stringify({ actif: true, presentation: 'Bienvenue sur le réseau d’essai', lienCanal: lien, limiteSauts: 4, antennes: 'Antenne A\nAntenne B', donsLien: 'https://exemple.org/dons', mcFrequence: '869,618 MHz' }) });
   if (e.ok) ok('page Rejoindre : réglages enregistrés'); else ko('page Rejoindre : enregistrement refusé ' + e.status);
+  const annuaire = await fetch(BASE + '/api/public/rejoindre');
+  const da = await annuaire.json().catch(() => ({}));
+  if (annuaire.ok && annuaire.headers.get('access-control-allow-origin') === '*' && da.format === 'carte-live-rejoindre' && da.lienCanal === lien) ok('annuaire public des canaux : format, CORS et lien corrects'); else ko('annuaire public des canaux : réponse inattendue ' + JSON.stringify(da));
   const contexte = await navig.newContext({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' });
   await contexte.addInitScript(() => { try { localStorage.setItem('gaulix_langue', 'fr'); } catch { /* */ } });
   const { page, erreurs } = await ouvrir(contexte, '/rejoindre');

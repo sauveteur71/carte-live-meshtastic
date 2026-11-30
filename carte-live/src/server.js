@@ -3665,6 +3665,22 @@ app.post('/api/rejoindre/reglages', (req, res) => {
   if (!exigerAdmin(req, res)) return;
   try { res.json(adhesion.enregistrer(req.body || {})); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
+// Annuaire public des canaux de référence (showcase inter-instances, ex. une page « Rejoindre un maillage local » sur
+// un site vitrine agrégeant plusieurs cartes) : mêmes données que /api/rejoindre, sous un format stable pour un
+// agrégateur externe et sans dépendre de l'adresse de la page. CORS autorisé exprès, comme /api/public/statistiques
+// et /api/federation plus haut. Rien n'est exposé tant que l'administrateur n'a pas publié la page et choisi un lien
+// de canal (même garde que /api/rejoindre) : le lien reste un choix explicite de l'administrateur.
+app.get('/api/public/rejoindre', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  const p = await adhesion.publique(null);
+  if (!p || !p.lienCanal) return res.status(404).set('Cache-Control', 'no-store').json({ erreur: 'Page « Rejoindre le réseau » non publiée, ou aucun lien de canal choisi' });
+  res.set('Cache-Control', 'public, max-age=300').json({
+    format: 'carte-live-rejoindre', version: VERSION,
+    titre: p.titre, departement: p.departement, zoneNom: config.zoneNom || null,
+    lienCanal: p.lienCanal, qrCanal: p.qrCanal, preset: p.preset, region: p.region, limiteSauts: p.limiteSauts,
+    meshtastic: p.meshtastic, meshcore: p.meshcore, heure: Date.now(),
+  });
+});
 // Lien du canal principal (avec les réglages LoRa) du module relié à la carte, pour remplir la page en un clic
 app.get('/api/rejoindre/lien-module', async (req, res) => {
   if (!exigerAdmin(req, res)) return;
