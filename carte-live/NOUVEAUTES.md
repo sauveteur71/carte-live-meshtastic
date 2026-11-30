@@ -4,6 +4,8 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+- `/api/public/rejoindre` : annuaire public des canaux de référence — route CORS, format stable, pour qu'un site tiers (annuaire, site vitrine) affiche le lien et le QR du ou des canaux de référence publiés par l'administrateur sur la page « Rejoindre le réseau ».
+
 ## 2.41.0
 
 ### 🖱️ Menu clic droit enrichi, et coordonnées UTM
