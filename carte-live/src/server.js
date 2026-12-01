@@ -4725,7 +4725,7 @@ const signalements = require('./signalements').creerSignalements({
 // ---- Alertes officielles : vigilance Météo-France (MeteoAlarm), Vigipirate, FR-Alert relayées ----------------
 // Fonctions masquées (ne garder par exemple que la vigilance météo) : FONCTIONS_MASQUEES dans le .env donne la valeur
 // de départ, l'administrateur la change ensuite dans Réglages (fichier fonctions-masquees.json, sans redémarrage)
-const FONCTIONS_MASQUABLES = ['signalements', 'vigipirate', 'fr-alert', 'main-courante', 'bipper', 'feux'];
+const FONCTIONS_MASQUABLES = ['signalements', 'vigipirate', 'fr-alert', 'main-courante', 'bipper', 'feux', 'fiche-papier'];
 const fFonctionsMasquees = path.join(path.dirname(config.fichierBase), 'fonctions-masquees.json');
 let fonctionsMasquees = new Set(String(process.env.FONCTIONS_MASQUEES || '').split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter((x) => FONCTIONS_MASQUABLES.includes(x)));
 try { fonctionsMasquees = new Set(lireJson(fFonctionsMasquees).filter((x) => FONCTIONS_MASQUABLES.includes(x))); } catch { /* valeur du .env */ }
@@ -4895,6 +4895,72 @@ app.get('/main-courante', (req, res) => {
 <style>body{font:14px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eee}@media print{button{display:none}}</style>
 <h1>Main courante · ${e(config.carte.titre)}</h1><p>Signalements des 7 derniers jours, édité le ${h(Date.now())}. <button onclick="print()">Imprimer / PDF</button></p>
 <table><tr><th>Heure</th><th>Événement</th><th>Précisions</th><th>Position</th><th>Par</th><th>Diffusion</th></tr>${lignes.map((l) => `<tr><td>${h(l[0])}</td><td>${l[1]}</td><td>${l[2]}</td><td>${l[3]}</td><td>${l[4]}</td><td>${l[5]}</td></tr>`).join('') || '<tr><td colspan="6">Aucun signalement.</td></tr>'}</table></html>`);
+});
+// Fiche papier de secours : annuaire des canaux (mêmes données que /api/public/rejoindre) et liste des nœuds connus
+// (mêmes positions arrondies que la carte publique), réunis sur une seule page imprimable. Objectif : un document
+// papier gardé par le PC de crise, à ressortir si même les écrans ou l'électricité viennent à manquer — donc une
+// page publique, sans connexion requise, comme la carte publique elle-même ; le réglage « fiche-papier » permet à
+// l'administrateur de la désactiver si besoin (comme les autres fonctions de FONCTIONS_MASQUABLES).
+app.get('/fiche-papier', async (req, res) => {
+  if (fonctionMasquee('fiche-papier')) return res.status(404).send('Fiche papier désactivée sur cette carte');
+  const e = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const h = (t) => new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const maintenant = Date.now();
+  let rejoindrePage = null;
+  try { rejoindrePage = await adhesion.publique(null); } catch { /* page non configurée */ }
+
+  // Nœuds Meshtastic connus (vue publique : positions des particuliers arrondies, jamais de canal ni de message)
+  const nomRole = (n) => `${e(n.nomLong || n.nomCourt || n.id)}${n.infrastructure ? ' <span class="relais">relais</span>' : ''}`;
+  const posTxt = (n) => (n.lat == null ? '–' : `${n.lat.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}, ${n.lon.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}`);
+  const mt = stockage.q.noeuds.all().map((n) => reseau.vueNoeud(n, false, maintenant)).sort((a, b) => (b.dernierVu || 0) - (a.dernierVu || 0));
+  const LIMITE = 400;
+  const mtTronque = mt.length > LIMITE;
+  const lignesMt = mt.slice(0, LIMITE).map((n) => [nomRole(n), e(n.roleFr), n.statut, posTxt(n), n.dernierVu ? h(n.dernierVu) : '–']);
+
+  // Nœuds MeshCore connus (même règle de confidentialité), seulement si MeshCore est activé sur cette carte
+  let lignesMc = [], mcTronque = false;
+  if (config.meshcore && config.meshcore.actif) {
+    try {
+      const mc = reseauMc.q.noeuds.all().map((n) => reseauMc.vueNoeud(n, false, maintenant)).sort((a, b) => (b.dernierVu || 0) - (a.dernierVu || 0));
+      mcTronque = mc.length > LIMITE;
+      lignesMc = mc.slice(0, LIMITE).map((n) => [`${e(n.nom || n.id)}${n.infrastructure ? ' <span class="relais">relais</span>' : ''}`, e(n.roleFr), n.statut, posTxt(n), n.dernierVu ? h(n.dernierVu) : '–']);
+    } catch { /* MeshCore pas encore prêt */ }
+  }
+
+  const tableau = (lignes) => (lignes.length
+    ? `<table><thead><tr><th>Nœud</th><th>Rôle</th><th>État</th><th>Dernière position connue</th><th>Dernier contact</th></tr></thead><tbody>${lignes.map((l) => `<tr>${l.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+    : '<p class="vide">Aucun nœud connu pour l’instant.</p>');
+
+  const sectionRejoindre = rejoindrePage && rejoindrePage.lienCanal
+    ? `<div class="canal">${rejoindrePage.qrCanal || ''}<div><p><b>Lien du canal :</b> <code>${e(rejoindrePage.lienCanal)}</code></p>
+       <p>${rejoindrePage.region ? `Région LoRa : <b>${e(rejoindrePage.region)}</b>. ` : ''}${rejoindrePage.limiteSauts ? `Limite de sauts conseillée : <b>${e(rejoindrePage.limiteSauts)}</b>.` : ''}</p>
+       ${rejoindrePage.meshcore ? `<p>MeshCore : ${[rejoindrePage.meshcore.frequence && `fréquence ${e(rejoindrePage.meshcore.frequence)}`, rejoindrePage.meshcore.bande && `BW ${e(rejoindrePage.meshcore.bande)}`, rejoindrePage.meshcore.sf && `SF${e(rejoindrePage.meshcore.sf)}`, rejoindrePage.meshcore.cr && `CR${e(rejoindrePage.meshcore.cr)}`].filter(Boolean).join(' · ')}</p>` : ''}</div></div>`
+    : '<p class="vide">Aucun canal n’a été publié par l’administrateur de cette carte (page « Rejoindre le réseau »).</p>';
+
+  res.set('Cache-Control', 'public, max-age=60').send(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fiche papier de secours · ${e(config.carte.titre)}</title>
+<style>
+  body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff;max-width:1000px;margin:20px auto;padding:0 16px}
+  h1{font-size:21px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;border-bottom:2px solid #111;padding-bottom:3px}
+  .note{color:#333}.vide{color:#555;font-style:italic}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border:1px solid #999;padding:4px 7px;text-align:left;vertical-align:top}th{background:#eee}
+  .relais{font-size:10px;text-transform:uppercase;color:#555;border:1px solid #999;border-radius:8px;padding:0 5px;margin-left:3px}
+  .canal{display:flex;gap:16px;align-items:flex-start}.canal svg{width:140px;height:140px;flex:none}
+  code{word-break:break-all}
+  .imprimer{float:right}
+  @media print{.imprimer{display:none}h2{break-after:avoid}tr{break-inside:avoid}}
+</style></head><body>
+<button class="imprimer" onclick="print()">Imprimer / PDF</button>
+<h1>Fiche papier de secours · ${e(config.carte.titre)}</h1>
+<p class="note">${e(config.zoneNom || '')} · document à imprimer et garder au PC de crise, pour continuer à joindre le réseau radio et retrouver les nœuds connus même sans écran ni accès internet.
+Édité le ${h(maintenant)}. <b>Ce document se périme</b> : les nœuds et leurs positions changent au fil du temps — réimprimez-le régulièrement.</p>
+<h2>Rejoindre le réseau radio</h2>
+${sectionRejoindre}
+<h2>Nœuds Meshtastic connus${mtTronque ? ` (${LIMITE} plus récents sur ${mt.length})` : ` (${mt.length})`}</h2>
+${tableau(lignesMt)}
+${config.meshcore && config.meshcore.actif ? `<h2>Nœuds MeshCore connus${mcTronque ? ` (${LIMITE} plus récents sur ${lignesMc.length})` : ` (${lignesMc.length})`}</h2>${tableau(lignesMc)}` : ''}
+<p class="note">Positions arrondies (comme sur la carte publique) : elles ne donnent pas l’adresse exacte d’un particulier.</p>
+</body></html>`);
 });
 app.post('/api/signalements', async (req, res) => {
   const u = utilisateur(req);

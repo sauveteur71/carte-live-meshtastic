@@ -4,6 +4,18 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.49.0
+
+### 🖨️ Fiche papier de secours
+- Nouveau bouton **« Fiche papier de secours »** (menu *Outils* de la carte complète, et lien sur la carte
+  publique) : une page imprimable (`/fiche-papier`, sans connexion requise) réunissant l'annuaire des canaux de
+  référence (même source que `/api/public/rejoindre`) et la liste des nœuds actuellement connus (nom, rôle,
+  état, dernière position connue, dernier contact), avec les mêmes règles de confidentialité que la carte
+  publique (positions arrondies, rien de restreint). Bouton « Imprimer / PDF », comme les autres pages
+  imprimables de la carte. Peut être désactivée (réglage « fiche-papier »).
+- Un document papier de secours pour le PC de crise : utilisable si même les écrans ou l'électricité viennent à
+  manquer.
+
 ## 2.48.0
 
 ### 📡 Carte publique : un indicateur clair de reconnexion

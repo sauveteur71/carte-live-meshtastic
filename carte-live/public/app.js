@@ -1990,6 +1990,7 @@ const CATALOGUE_REGLAGES = [
   ['Sauvegarde complète (changer de serveur)', 'Réglages', 'sauvegarde complète export base migration déménager serveur', 'admin', () => { location.href = '/api/sauvegarde-complete'; }],
   ['Restaurer une sauvegarde complète', 'Réglages', 'restaurer sauvegarde complète import base migration nouveau serveur', 'admin', () => choisirEtRestaurer()],
   ['Main courante (signalements imprimables)', 'Outils', 'main courante journal intervention pdf imprimer', 'membre', () => (masquee('main-courante') ? annonce('Main courante désactivée sur cette carte') : window.open('/main-courante', '_blank'))],
+  ['Fiche papier de secours (canal + nœuds, imprimable)', 'Outils', 'fiche papier secours hors ligne imprimer pdf annuaire canal crise pc de crise', 'membre', () => (masquee('fiche-papier') ? annonce('Fiche papier désactivée sur cette carte') : window.open('/fiche-papier', '_blank'))],
   ['Mettre à jour la carte', 'Version', 'mise à jour version upgrade docker image nouvelle', 'admin', () => ficheMaj()],
   ['Signalements (route inondée…)', 'Outils', 'signaler événement inondation alerte waypoint bipper germacrise', 'membre', () => ficheSignalements()],
 ];
