@@ -326,6 +326,7 @@ app.get('/api/config', (req, res) => {
     zoneNom: config.zoneNom,
     radio: true,
     rejoindre: adhesion.actif(),
+    flux: flux.actif(),
     meshcore: config.meshcore.actif && config.carte.reseaux !== 'meshtastic',
     reseaux: config.meshcore.actif ? config.carte.reseaux : 'meshtastic',
     mcRadioAttendue: config.meshcore.radioAttendue,
@@ -3690,6 +3691,31 @@ app.get('/api/rejoindre/lien-module', async (req, res) => {
   const q = m && m.noeud ? await require('./reglages-noeuds').qr(m.noeud, { indices: [0], avecLora: true }).catch(() => null) : null;
   if (!q) return res.status(404).json({ erreur: 'Canaux du module pas encore connus : reliez un module Meshtastic à la carte' });
   res.set('Cache-Control', 'no-store').json({ lien: q.url });
+});
+
+// ---- Flux public Atom (/flux.atom) : nouveaux nœuds, alertes publiques, messages des canaux publics ------------
+// Même principe que « Rejoindre le réseau » ci-dessus : rien n'est publié tant que l'administrateur n'a pas
+// explicitement activé le flux. alertesPubliques et dernieresAlertes sont définies plus bas (tâches périodiques) :
+// la référence ne pose pas de problème, elle n'est utilisée qu'au moment d'une requête, une fois le serveur démarré.
+const flux = require('./flux').creerFlux({
+  config, stockage, reseau, canauxPublicsMt,
+  alertesPubliques: () => alertesPubliques(dernieresAlertes),
+  journal: (...a) => journal('[Flux]', ...a),
+});
+app.get('/api/flux/reglages', (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  res.set('Cache-Control', 'no-store').json({ ...flux.lire(), canauxDisponibles: canauxPublicsMt() });
+});
+app.post('/api/flux/reglages', (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  try { res.json(flux.enregistrer(req.body || {})); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.get(['/flux.atom', '/api/public/flux.atom'], (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  const adresse = `${req.protocol}://${req.get('host')}`;
+  const xml = flux.generer(adresse);
+  if (xml == null) return res.status(404).set('Cache-Control', 'no-store').type('text/plain').send('Flux non publié par l’administrateur');
+  res.set('Cache-Control', 'public, max-age=60').type('application/atom+xml; charset=utf-8').send(xml);
 });
 
 // ---- Modules Meshtastic du réseau local, écoutés par UDP multicast (UDP_MESHTASTIC=oui) ---------------------------

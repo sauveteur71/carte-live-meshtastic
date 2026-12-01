@@ -82,6 +82,16 @@ Réglages : *Outils › 📤 Carte publique et exports › Mur des donateurs* (a
 
 Clé HelloAsso et jeton GitHub ne sont jamais renvoyés au navigateur ni écrits dans le journal : un secret déjà saisi apparaît comme « •••••• (inchangé) », et un champ laissé vide garde la valeur précédente. Les mêmes réglages existent dans le `.env` (`HELLOASSO_*`, `GITHUB_SPONSORS_*`) ; ceux faits depuis la carte sont enregistrés dans `/data/donateurs.json` et priment. Aucune adresse e-mail ni adresse postale n'est jamais lue.
 
+## Flux RSS/Atom
+Une mairie, un PC de crise ou un radioclub peut suivre l'activité du réseau **sans compte**, dans son lecteur de flux habituel (Thunderbird, Feedly…), à l'adresse `/flux.atom`. **Rien n'est publié par défaut** : l'administrateur active le flux et choisit ce qu'il contient, dans *Outils › 📤 Carte publique et exports › Flux RSS/Atom*.
+
+Trois sources, chacune activable séparément :
+- **Nouveaux nœuds vus** : nom, rôle et position arrondie comme sur la carte publique (jamais la position exacte d'un client).
+- **Alertes publiques** : les mêmes que la carte publique (vigilance météo, feux de forêt…) — jamais une alerte de secteur, d'équipe ou de mode urgence, qui porterait le nom et la position d'un intervenant.
+- **Messages d'un ou plusieurs canaux**, choisis parmi les canaux Meshtastic déjà à la **clé par défaut** (« publics », les mêmes que la démonstration) — jamais un canal secondaire chiffré avec sa propre clé, et jamais un message direct. Le choix est revérifié à chaque lecture du flux : un canal qui ne serait plus public disparaît de lui-même.
+
+Au plus 100 entrées (réglable), recalculées au plus une fois par minute et partagées entre tous les lecteurs de flux. Tant que le flux n'est pas activé, `/flux.atom` répond 404.
+
 ## Favoris et « Mes nœuds »
 Dans la fiche d'un nœud, Meshtastic ou MeshCore (compte connecté) :
 - **☆ Favori** : le nœud passe en tête des listes, avec une ⭐ ;

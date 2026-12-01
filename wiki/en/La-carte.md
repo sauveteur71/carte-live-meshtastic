@@ -76,6 +76,16 @@ Settings: *Tools › 📤 Public map and exports › Donor wall* (administrator)
 
 The HelloAsso secret and the GitHub token are never sent back to the browser nor written to the log: a secret already entered shows as “•••••• (unchanged)”, and a field left empty keeps the previous value. The same settings exist in the `.env` (`HELLOASSO_*`, `GITHUB_SPONSORS_*`); those made from the map are saved in `/data/donateurs.json` and take precedence. No e-mail or postal address is ever read.
 
+## RSS/Atom feed
+A town hall, a crisis centre or a radio club can follow the network's activity **without an account**, in their usual feed reader (Thunderbird, Feedly…), at `/flux.atom`. **Nothing is published by default**: the administrator activates the feed and chooses what it contains, in *Tools › 📤 Public map and exports › RSS/Atom feed*.
+
+Three sources, each enabled separately:
+- **New nodes seen**: name, role and position rounded as on the public map (never a client's exact position).
+- **Public alerts**: the same ones as the public map (weather warnings, wildfires…) — never a sector, team or emergency-mode alert, which would carry a responder's name and position.
+- **Messages from one or more channels**, chosen among the Meshtastic channels already on the **default key** (“public”, the same as the demo) — never a secondary channel encrypted with its own key, and never a direct message. The choice is re-checked every time the feed is read: a channel that is no longer public drops out of it on its own.
+
+At most 100 entries (adjustable), recomputed at most once a minute and shared between every feed reader. Until the feed is activated, `/flux.atom` answers 404.
+
 ## Favorites and “My nodes”
 In a node's sheet, Meshtastic or MeshCore (logged-in account):
 - **☆ Favorite**: the node moves to the top of the lists, with a ⭐;

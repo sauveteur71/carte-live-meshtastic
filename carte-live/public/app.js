@@ -4258,6 +4258,9 @@ function fichePartager() {
     <div id="liste-federation"><div class="vide">Chargement…</div></div>
     <form id="f-federation" class="parametres compact"><label>Adresse de la carte voisine <input name="url" placeholder="https://carte-42.exemple.fr" required></label><label>Nom (facultatif) <input name="nom" placeholder="Loire"></label><button type="submit" class="principal">Ajouter</button></form>
     <p class="erreur" id="federation-retour"></p>
+    <h3>Flux RSS/Atom</h3>
+    <p class="note">Pour qu’une mairie, un PC de crise ou un radioclub suive l’activité du réseau sans compte, dans son lecteur de flux habituel. Rien n’est publié tant qu’il n’est pas activé ci-dessous, et vous choisissez ce qu’il contient : mêmes règles de confidentialité que la carte publique (positions arrondies, jamais un canal restreint, jamais les alertes de secteur ou d’équipe).</p>
+    <div id="flux-reglages"><div class="vide">Chargement…</div></div>
     <h3>Mur des donateurs</h3>
     <p class="note">Affiche sur la carte ceux qui ont soutenu le projet : dons à une association (HelloAsso) et parrainages GitHub Sponsors. Deux sources indépendantes, chacune activable séparément ; les liens « Faire un don » affichés viennent de ces réglages. HelloAsso ne dit pas si un donateur a accepté d’être montré publiquement : un don HelloAsso n’apparaît donc que si vous ajoutez vous-même l’entrée ci-dessous, après son accord.</p>
     <div id="donateurs-reglages"><div class="vide">Chargement…</div></div>` : ''}
@@ -4271,7 +4274,44 @@ function fichePartager() {
       try { const r = await postJson('/api/federation/partenaires', { url: f.url.value.trim(), nom: f.nom.value.trim() }); $('#federation-retour').textContent = r.erreur ? `Ajoutée, mais injoignable pour l’instant : ${r.erreur}` : `✔ Ajoutée : ${r.relais} relais récupérés.`; f.reset(); rendreFederationAdmin(); chargerFederation(); } catch (err) { $('#federation-retour').textContent = err.message; }
     };
     rendreDonateursAdmin();
+    rendreFluxAdmin();
   }
+}
+
+// ---- Flux RSS/Atom : réglages (administrateur) --------------------------------------------------------
+async function rendreFluxAdmin() {
+  const z = $('#flux-reglages');
+  if (!z) return;
+  let r;
+  try { r = await api('/api/flux/reglages'); } catch (e) { z.innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
+  const lienFlux = location.origin + '/flux.atom';
+  const canal = (nom) => `<label class="case"><input type="checkbox" class="flux-canal" value="${esc(nom)}" ${r.canaux.includes(nom) ? 'checked' : ''}> ${esc(nom)}</label>`;
+  z.innerHTML = `<div class="parametres compact">
+      <label class="case ligne-entiere"><input type="checkbox" id="flux-actif" ${r.actif ? 'checked' : ''}> Publier le flux (adresse ci-dessous une fois activé)</label>
+      <label>Titre du flux (facultatif) <input id="flux-titre" maxlength="200" value="${esc(r.titre)}" placeholder="${esc('Carte live · Réseau Meshtastic')}"></label>
+      <label>Nombre d’entrées conservées <input id="flux-limite" type="number" min="1" max="100" value="${r.limite}"></label>
+      <label class="case ligne-entiere"><input type="checkbox" id="flux-noeuds" ${r.nouveauxNoeuds ? 'checked' : ''}> Nouveaux nœuds vus (nom, rôle, position arrondie comme sur la carte publique)</label>
+      <label class="case ligne-entiere"><input type="checkbox" id="flux-alertes" ${r.alertes ? 'checked' : ''}> Alertes publiques (vigilance météo, feux de forêt… jamais les alertes de secteur, d’équipe ou de mode urgence)</label>
+    </div>
+    <p class="note">Messages d’un canal, seulement s’il est déjà à la clé par défaut (« public ») — jamais un canal secondaire chiffré avec sa propre clé :</p>
+    <div class="parametres compact">${(r.canauxDisponibles || []).map(canal).join('') || '<p class="note">Aucun canal public (clé par défaut) pour l’instant.</p>'}</div>
+    ${r.actif ? `<div class="ligne sans-pastille"><span class="titre">${esc(lienFlux)}<small>à coller dans un lecteur de flux (Thunderbird, Feedly…)</small></span><span class="meta"><button class="mini" data-copier="${esc(lienFlux)}">Copier</button></span></div>` : ''}
+    <div class="actions-prop"><button type="button" class="mini principal" id="flux-reglages-ok">Enregistrer</button></div>
+    <p class="erreur" id="flux-retour"></p>`;
+  $('#flux-reglages-ok').onclick = async () => {
+    try {
+      await postJson('/api/flux/reglages', {
+        actif: $('#flux-actif').checked,
+        titre: $('#flux-titre').value.trim(),
+        limite: Number($('#flux-limite').value) || 50,
+        nouveauxNoeuds: $('#flux-noeuds').checked,
+        alertes: $('#flux-alertes').checked,
+        canaux: [...z.querySelectorAll('.flux-canal:checked')].map((c) => c.value),
+      });
+      rendreFluxAdmin();
+      annonce('✔ Réglages du flux enregistrés.', 'info');
+    } catch (e) { $('#flux-retour').textContent = e.message; }
+  };
 }
 
 // ---- Mur des donateurs : réglages (administrateur) ----------------------------------------------------
