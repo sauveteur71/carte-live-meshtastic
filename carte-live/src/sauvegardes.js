@@ -26,6 +26,7 @@ const FICHIERS = [
   'modules-ecoute.json', 'relais-ip.json', // modules en écoute et relais IP déclarés
   'fonctions-masquees.json', 'suivis.json', // fonctions masquées, favoris et « mes nœuds » de chaque compte
   'alertes-bipper.json', // alertes Bipper / GerMaCrise envoyées (numérotation et historique)
+  'itineraires.json', // itinéraires radio déclarés (nom, liste ordonnée de nœuds) : voir itineraires.js
 ];
 // Volontairement absents : postgres.json et donateurs.json (mot de passe PostgreSQL, identifiants HelloAsso
 // et GitHub saisis dans la console : une sauvegarde est faite pour être copiée ailleurs — clé USB, pièce
@@ -39,7 +40,10 @@ const FICHIERS = [
 // blocages.json (anti-essais de mot de passe : état du moment), meshcore-taches.json (programmations en cours :
 // les rejouer plus tard, sur un autre réseau, serait dangereux), postgres-curseurs.json et
 // meshcore-regions-declarees.json (se refont seuls), et les photos des relevés (trop lourdes pour une sauvegarde
-// quotidienne ; releves/releves.json garde le texte).
+// quotidienne ; releves/releves.json garde le texte). Table SQLite itineraires_etats (historique jour par jour
+// de l'état de chaque tronçon d'itinéraire, voir itineraires.js) : comme historique_heure/historique_jour et
+// liens, dans la base principale et pas ici ; une restauration perd l'historique passé mais reconstitue un
+// nouvel historique à partir de ce moment-là (la déclaration de l'itinéraire, elle, est bien dans itineraires.json).
 const GARDER = 14;
 
 function creerSauvegardes(dossier, db, journal) {

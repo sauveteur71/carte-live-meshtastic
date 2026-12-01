@@ -1979,6 +1979,7 @@ const CATALOGUE_REGLAGES = [
   ['Clés d’administration', 'Programmer', 'admin key pki clé publique', 'gestion', () => ouvrirOutilProgrammer('voir-cles')],
   ['Équipes (canal chiffré par équipe)', 'Programmer', 'équipe canal clé psk intervenant cle_equipes', 'admin', () => ouvrirOutilProgrammer('voir-equipes')],
   ['Secteurs d’alerte (géorepérage)', 'Outils', 'secteur zone géorepérage geofence sortie entrée équipe alerte polygone périmètre', 'gestion', () => ficheSecteurs()],
+  ['Itinéraires radio (suivi des tronçons dans la durée)', 'Outils', 'itinéraire tronçon relais historique chaîne liaison secours tient', 'gestion', () => ficheItineraires()],
   ['Mode urgence (crise)', 'Outils', 'urgence crise catastrophe bandeau journal adrasec plan secours exercice', 'gestion', () => ficheCrise()],
   ['Favoris entre relais', 'Programmer', 'favoris sauts relais', 'gestion', () => ouvrirOutilProgrammer('voir-favoris')],
   ['Modèles de réglages', 'Programmer', 'modèle yaml export import', 'gestion', () => ouvrirOutilProgrammer('voir-modeles')],

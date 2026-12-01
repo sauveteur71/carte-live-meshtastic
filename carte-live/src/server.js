@@ -1573,7 +1573,7 @@ app.post('/api/admin-noeuds/conformite-auto', (req, res) => {
 let favorisPlan = null, modeles = null, renumerotation = null;
 const obtenirFavoris = () => favorisPlan || (favorisPlan = require('./favoris').creerFavoris({ stockage, config, administration }));
 const obtenirModeles = () => modeles || (modeles = require('./modeles').creerModeles(path.dirname(config.fichierBase), { ROLES: administration.ROLES, REDIFFUSIONS: administration.REDIFFUSIONS }));
-const obtenirRenumerotation = () => renumerotation || (renumerotation = require('./renumerotation').creerRenumerotation({ stockage, config, installations, comptes, administration, journal, autres: () => ({ equipes, suivis, responsables, secteursAlerte }) }));
+const obtenirRenumerotation = () => renumerotation || (renumerotation = require('./renumerotation').creerRenumerotation({ stockage, config, installations, comptes, administration, journal, autres: () => ({ equipes, suivis, responsables, secteursAlerte, itineraires }) }));
 app.get('/api/admin-noeuds/favoris', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
   const p = obtenirFavoris().plan({ jours: Math.min(30, Math.max(1, Number(req.query.jours) || 7)) });
@@ -4311,6 +4311,37 @@ app.get('/api/urgence/journal.csv', (req, res) => {
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${x.nom}"`, 'Cache-Control': 'no-store' }).send('\ufeff' + x.texte);
   } catch (e) { res.status(404).json({ erreur: e.message }); }
 });
+// ---- Itinéraires radio : suivi dans la durée de chaînes de relais déclarées (voir itineraires.js) -------------
+const itineraires = require('./itineraires').creerItineraires(stockage.db, path.dirname(config.fichierBase), {
+  journal, nomDe: (n) => { const r = reqNomSig.get(n >>> 0); return r && (r.nom_long || r.nom_court); },
+});
+const routeAdminItineraire = (f) => (req, res) => {
+  const u = utilisateur(req);
+  if (!u || u.role !== 'admin') return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try { res.set('Cache-Control', 'no-store').json(f(req, req.body || {}, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
+};
+// Lecture : tout gestionnaire (comme les secteurs d'alerte) ; écriture : administrateur seulement (un itinéraire
+// peut traverser plusieurs secteurs, ce n'est pas la responsabilité d'un seul gestionnaire)
+app.get('/api/itineraires', routeGestion((req) => ({ itineraires: itineraires.liste() })));
+app.get('/api/itineraires/:id/historique', routeGestion((req) => ({ troncons: itineraires.historique(req.params.id, req.query.jours) })));
+app.post('/api/itineraires', routeAdminItineraire((req, b, a) => {
+  const it = itineraires.creer(b, a);
+  audit.noter(a, req.ip, 'itinéraire créé', `${it.nom} (${it.troncons.length} tronçon(s))`, true);
+  return it;
+}));
+app.patch('/api/itineraires/:id', routeAdminItineraire((req, b, a) => {
+  const it = itineraires.modifier(req.params.id, b, a);
+  audit.noter(a, req.ip, 'itinéraire modifié', it.nom, true);
+  return it;
+}));
+app.delete('/api/itineraires/:id', routeAdminItineraire((req, b, a) => {
+  const it = itineraires.itineraire(req.params.id);
+  itineraires.supprimer(req.params.id, a);
+  audit.noter(a, req.ip, 'itinéraire supprimé', it.nom, true);
+  return { ok: true };
+}));
+app.post('/api/itineraires/evaluer', routeAdminItineraire((req, b, a) => ({ itineraires: itineraires.evaluerMaintenant() })));
+
 // ---- Espaces « Secours » : DPS d'une association de sécurité civile, volet radio du PCS d'une commune ----
 // Séparés de tout le reste (voir secours.js) : un fichier par espace, des comptes qui n'existent que dans ce fichier,
 // un cookie à part (secours_session). Aucune de ces routes ne lit la session de la carte, sauf la gestion des

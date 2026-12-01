@@ -332,6 +332,24 @@ body.mode-viseur #carte, body.mode-viseur .leaflet-interactive { cursor: crossha
 .ligne.site { grid-template-columns: 22px 1fr auto; }
 .actions-prop button { background: var(--fond); border: 1px solid var(--bord); border-radius: 7px; padding: 5px 10px; cursor: pointer; color: var(--texte, #e6edf3); font-size: 12px; }
 .actions-prop button:hover { border-color: var(--accent); }
+/* Itinéraires radio : suivi dans la durée des tronçons d'une chaîne de relais déclarée (voir itineraires.js) */
+.proposition.itin-orange { border-left-color: var(--attention); }
+.proposition.itin-rouge { border-left-color: var(--critique); }
+.itin-troncons { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.itin-troncon { border: 1px solid var(--bord); border-radius: 7px; padding: 6px 8px; background: var(--fond); }
+.itin-troncon-entete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.itin-troncon-entete .badge { margin-left: auto; }
+.itin-troncon.itin-vert .badge { color: var(--ok); border-color: rgba(62,230,196,.4); }
+.itin-troncon.itin-orange .badge { color: var(--attention); border-color: rgba(255,181,71,.4); }
+.itin-troncon.itin-rouge .badge { color: var(--critique); border-color: rgba(255,92,108,.4); }
+.itin-grille, .itin-grille-attente { margin-top: 6px; }
+.itin-grille-attente { font-size: 11px; color: var(--tres-doux); font-style: italic; }
+.itin-grille { display: flex; flex-wrap: wrap; gap: 2px; }
+.itin-case { width: 10px; height: 10px; border-radius: 2px; background: var(--bord); display: inline-block; }
+.itin-case.itin-vert { background: var(--ok); }
+.itin-case.itin-orange { background: var(--attention); }
+.itin-case.itin-rouge { background: var(--critique); }
+.itin-case.itin-inconnu { background: var(--bord); opacity: .5; }
 .champ-mini { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--doux); }
 .champ-mini input { width: 52px; background: var(--fond); border: 1px solid var(--bord); border-radius: 6px; padding: 3px 5px; }
 .popup-contexte .leaflet-popup-content-wrapper { background: var(--surface); color: var(--texte); border: 1px solid var(--bord); border-radius: 8px; }

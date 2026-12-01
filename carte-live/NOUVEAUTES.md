@@ -4,6 +4,15 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.56.0
+
+### 🛤️ Itinéraires radio : suivre dans la durée une chaîne de relais déclarée
+- **Nouvel écran, Outils › 🛤️ Itinéraires radio** (gestionnaire pour consulter, administrateur pour créer/modifier/supprimer) : déclarez un itinéraire radio — un nom et une liste ordonnée de nœuds censés se relayer (ex. PC de crise → relais A → relais B → mairie d'une commune). Chaque paire de nœuds consécutifs forme un tronçon.
+- **Évaluation automatique toutes les 15 minutes**, à partir des liaisons RF réellement mesurées (la même table que l'onglet Réseau : vue entre deux nœuds, quel que soit le sens, toutes sources confondues — RF, voisinage, traceroute) : un tronçon est 🟢 vert si une liaison a été vue il y a moins de 26 h, 🟠 orange à moins de 72 h, 🔴 rouge au-delà ou si les deux nœuds ne se sont jamais parlé.
+- **Historique jour par jour**, gardé indéfiniment (comme l'historique du réseau) : chaque tronçon affiche une case par jour, pour prouver qu'une liaison de secours déclarée tient réellement dans la durée — pas seulement au moment où on la teste.
+- Un nœud renuméroté (firmware 2.8) reste dans ses itinéraires sous son nouveau numéro, comme pour les équipes.
+- Voir le wiki, nouvelle page *Itinéraires radio*.
+
 ## 2.55.0
 
 ### 🗺️ Rapprochement des secteurs d'alerte avec les points de passage Meshtastic/MeshCore
