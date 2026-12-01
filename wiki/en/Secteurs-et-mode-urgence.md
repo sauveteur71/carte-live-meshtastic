@@ -13,6 +13,12 @@ Two tools to follow field teams (emergency radio, rescue, missing person search)
 4. Choose the alert: **on leaving** (usual case), **on entering** (area to avoid: cliff, flood, forbidden perimeter) or both.
 5. **Create the sector**. It shows on the map (dashed yellow line, orange when someone is outside).
 
+### Link with Meshtastic/MeshCore waypoints
+A Meshtastic waypoint (WAYPOINT_APP, see *[[Signalements]]*) and an alert sector stay two different tools: the Meshtastic protocol carries **no radius and no outline** for a waypoint, only a position. Two buttons bridge the two, on the interface side only, without duplicating any of the entry/exit detection:
+- **🗺️ Create a sector**, on a map report's (waypoint's) card: pre-fills a sector on that point (administrator). A **zone** report made on this map (its outline is known) becomes a **polygon** directly; a plain point or a track becomes a **circle**, whose radius you type in (a waypoint carries no radius). You still choose the team or nodes to follow, then create the sector.
+- **📡 Publish as a waypoint**, on a sector's card: sends it as a **zone** report (same form as *🚩 Report an event*, your choice of channels and duration). A **circle** sector is approximated by a **24-sided polygon** (the exact radius stays readable in the message text, for anyone who doesn't decode the outline); a **polygon** sector is sent as is. A sister map that receives this report can in turn make it a sector with the first button.
+- A waypoint received from a **genuine Meshtastic app** (not a sister map) stays a plain point: the protocol does not carry a zone, only our own "zone" report convention (text + encoded outline) does, between live maps.
+
 ### Settings against false alerts
 | Setting | Default | Purpose |
 |---|---|---|

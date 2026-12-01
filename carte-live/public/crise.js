@@ -176,6 +176,52 @@ function dessinerPolygone(fini) {
   barre.querySelector('[data-abandon]').onclick = () => terminer(false);
   carte.on('click', clic); document.addEventListener('keydown', touche);
 }
+// ---- Rapprochement avec les waypoints Meshtastic/MeshCore (géorepérage natif du protocole) --------------------
+// Le protobuf Waypoint de Meshtastic ne porte ni rayon ni contour : un point de passage reste un point. Le
+// rapprochement se fait donc ici, côté interface :
+// - un waypoint (signalement) devient un secteur : zone déjà connue (signalement « zone » créé sur cette carte,
+//   avec son contour) → polygone repris tel quel ; simple point ou tronçon → cercle, rayon à saisir ;
+// - un secteur devient un waypoint : cercle ou polygone approchés par une zone (polygone), envoyés par le même
+//   chemin que les signalements « zone » (point de passage + texte avec le contour en polyline, relu par les
+//   cartes sœurs). Le rayon exact est aussi écrit dans les précisions pour qui ne lit que le texte.
+// (centreApprox et pointsCercle : voir geo-secteur.js, chargé avant ce fichier et aussi testé côté Node)
+// Bouton de la fiche d'un waypoint (signalement) : pré-remplit un secteur sur ce point, à compléter (équipe ou
+// nœuds suivis) avant de l'enregistrer. S appelle depuis app.js, uniquement pour un administrateur.
+async function secteurDepuisWaypoint(s) {
+  if (!etat.admin || typeof ficheSecteurs !== 'function') return;
+  let geo = null;
+  if (s.forme === 'zone' && Array.isArray(s.trace) && s.trace.length >= 3) {
+    geo = { forme: 'polygone', points: s.trace.map(([la, lo]) => [Math.round(la * 1e6) / 1e6, Math.round(lo * 1e6) / 1e6]) };
+  } else {
+    const r = await saisir('Rayon du secteur, en mètres (50 à 100 000). Le point de passage ne porte pas de rayon : à vous de le choisir.', '300');
+    if (r == null) return;
+    const v = Number(String(r).replace(/\s/g, '').replace(',', '.'));
+    if (!(v >= 50 && v <= 100000)) { annonce('Rayon invalide : 50 m à 100 km', 'erreur'); return; }
+    geo = { forme: 'cercle', centre: { lat: Math.round(s.lat * 1e6) / 1e6, lon: Math.round(s.lon * 1e6) / 1e6 }, rayon: Math.round(v) };
+  }
+  crise.brouillon = { champs: { nom: String(s.titre || '').slice(0, 40) }, geo };
+  await ficheSecteurs();
+  montrerApercu(geo);
+  annonce(`Secteur pré-rempli (${texteForme(geo)}) à partir du point de passage « ${s.titre} ». Choisissez l’équipe ou les nœuds à suivre, puis créez-le.`, 'info');
+}
+// Bouton de la fiche d'un secteur : l'envoie comme point de passage Meshtastic/MeshCore (même formulaire que
+// « Signaler un événement », avec le contour déjà posé). Un cercle est approché par un polygone à 24 sommets :
+// une carte sœur qui le reçoit (notre propre convention de zone, voir signalements.js) peut le redessiner et en
+// faire à son tour un secteur. Le rayon exact reste lisible dans le texte pour qui ne décode pas le contour.
+function publierSecteurWaypoint(s) {
+  if (!etat.admin || typeof formSignalement !== 'function') return;
+  let lat, lon, trace, details;
+  if (s.forme === 'cercle') {
+    ({ lat, lon } = s.centre);
+    trace = GeoSecteur.pointsCercle(s.centre, s.rayon);
+    details = `Secteur d’alerte « ${s.nom} » : cercle de ${s.rayon} m de rayon (contour approché)`;
+  } else {
+    ({ lat, lon } = GeoSecteur.centreApprox(s.points));
+    trace = s.points;
+    details = `Secteur d’alerte « ${s.nom} »`;
+  }
+  formSignalement(lat, lon, { titre: s.nom, details, forme: 'zone', trace, type: 'autre' });
+}
 function choisirCercle(fini) {
   choisirPointPuis('Touchez la carte au centre du secteur.', async (ll0) => {
     const ll = ll0 && ll0.wrap ? ll0.wrap() : ll0; // longitude ramenée dans ±180 (carte défilée au-delà de l’antiméridien)
@@ -216,7 +262,7 @@ async function ficheSecteurs(opts = {}) {
       <div class="meta-longue">Alerte ${LIB_SENS[s.sens] || ''} · marge ${s.marge} m · ${s.confirmations} position(s) pour confirmer · ${s.delaiMin} min entre deux alertes${s.silenceMin ? ` · perte de contact après ${s.silenceMin} min` : ''}${s.canalLora != null ? ` · LoRa canal ${s.canalLora}` : ''}</div>
       <div class="liste-membres">${s.membres.length ? s.membres.map((m) => ligneMembre(m, s)).join('') : (String(s.equipe || '').startsWith('adrasec:') ? '<div class="vide">Aucun nœud suivi : aucun membre de cette équipe ADRASEC n’a de nœud associé (fiche du membre, onglet Gestion de la page ADRASEC).</div>' : '<div class="vide">Aucun nœud suivi : l’équipe est vide.</div>')}</div>
       <div class="actions-prop"><button data-voir>🔍 Voir sur la carte</button><button data-journal>📜 Journal de ce secteur</button>
-        ${mod ? `<button data-actif>${s.actif ? '⏸ Désactiver' : '▶ Réactiver'}</button><button data-supprimer class="danger">🗑 Supprimer</button>` : ''}</div>
+        ${mod ? `<button data-publier-waypoint title="Envoyer ce secteur comme point de passage Meshtastic/MeshCore (zone approchée, lue par les cartes sœurs)">📡 Publier comme point de passage</button><button data-actif>${s.actif ? '⏸ Désactiver' : '▶ Réactiver'}</button><button data-supprimer class="danger">🗑 Supprimer</button>` : ''}</div>
       ${mod ? `<details class="modif-sa"><summary>Modifier</summary>${champsSecteur(s)}
         <div class="actions-prop"><button data-redessiner-poly>⬠ Redessiner (polygone)</button><button data-redessiner-cercle>◯ Redessiner (cercle)</button><button class="principal" data-enregistrer>Enregistrer</button></div></details>` : ''}
       <p class="erreur" data-retour></p>
@@ -244,6 +290,7 @@ async function ficheSecteurs(opts = {}) {
     bloc.querySelector('[data-voir]').onclick = () => cadrerSecteur(s);
     bloc.querySelector('[data-journal]').onclick = () => ficheSecteurs({ ouvert: id, journal: id, garder: true });
     if (!mod) return;
+    bloc.querySelector('[data-publier-waypoint]').onclick = () => publierSecteurWaypoint(s);
     bloc.querySelector('[data-actif]').onclick = async () => { try { await postJson(`/api/secteurs/${id}`, { actif: !s.actif }, 'PATCH'); ficheSecteurs({ ouvert: id }); } catch (e) { retour(e.message); } };
     bloc.querySelector('[data-supprimer]').onclick = async () => {
       if (!(await confirmer(`Supprimer le secteur « ${s.nom} » ? Ses alertes en cours disparaissent ; le journal garde la trace.`))) return;

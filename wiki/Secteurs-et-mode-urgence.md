@@ -13,6 +13,12 @@ Deux outils pour suivre des équipes de terrain (ADRASEC, secours, recherche de 
 4. Choisissez l'alerte : **à la sortie** (cas courant), **à l'entrée** (zone à éviter : falaise, crue, périmètre interdit) ou les deux.
 5. **Créer le secteur**. Il se voit sur la carte (trait jaune pointillé, orange quand quelqu'un est dehors).
 
+### Lien avec les points de passage (waypoints) Meshtastic/MeshCore
+Le point de passage Meshtastic (WAYPOINT_APP, voir *[[Signalements]]*) et le secteur d'alerte restent deux outils différents : le protocole Meshtastic ne porte **ni rayon ni contour** pour un point de passage, seulement une position. Deux boutons rapprochent les deux, côté interface, sans rien dupliquer de la détection d'entrée/sortie :
+- **🗺️ Créer un secteur**, dans la fiche d'un signalement (point de passage) de la carte : pré-remplit un secteur sur ce point (administrateur). Un signalement **zone** fait sur cette carte (son contour est connu) devient directement un **polygone** ; un simple point ou un tronçon devient un **cercle**, dont le rayon est à votre saisie (le point de passage ne porte pas de rayon). Il reste à choisir l'équipe ou les nœuds à suivre, puis à créer le secteur.
+- **📡 Publier comme point de passage**, dans la fiche d'un secteur : l'envoie comme signalement **zone** (même formulaire que *🚩 Signaler un événement*, canaux et durée à votre choix). Un secteur **cercle** est approché par un **polygone à 24 sommets** (le rayon exact reste lisible dans le texte du message, pour qui ne décode pas le contour) ; un secteur **polygone** est repris tel quel. Une carte sœur qui reçoit ce signalement peut à son tour en faire un secteur avec le premier bouton.
+- Un point de passage reçu d'une **vraie application Meshtastic** (pas une carte sœur) reste un simple point : le protocole ne transporte pas de zone, seule notre propre convention de signalement « zone » (texte + contour encodé) le permet entre cartes live.
+
 ### Réglages contre les fausses alertes
 | Réglage | Par défaut | Rôle |
 |---|---|---|

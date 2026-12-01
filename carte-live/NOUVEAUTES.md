@@ -4,6 +4,15 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.55.0
+
+### 🗺️ Rapprochement des secteurs d'alerte avec les points de passage Meshtastic/MeshCore
+- Les secteurs d'alerte (géorepérage des équipes) et les points de passage (*waypoints*, signalements) restaient deux outils séparés : le protobuf `Waypoint` de Meshtastic ne porte ni rayon ni contour, seulement une position.
+- **🗺️ Créer un secteur**, dans la fiche d'un signalement (administrateur) : pré-remplit un secteur sur ce point — repris en **polygone** si le signalement est une zone tracée sur cette carte, sinon en **cercle** (rayon à saisir, le point de passage n'en porte pas). Il reste à choisir l'équipe ou les nœuds à suivre.
+- **📡 Publier comme point de passage**, dans la fiche d'un secteur (administrateur) : l'envoie comme signalement zone (même formulaire que « Signaler un événement »). Un secteur cercle est approché par un polygone à 24 sommets (le rayon exact reste écrit dans le texte) ; une carte sœur qui le reçoit peut à son tour en faire un secteur.
+- Aucune logique de détection d'entrée/sortie dupliquée : ces deux boutons ne font que préremplir les formulaires déjà existants (secteur, signalement).
+- Voir le wiki, page *Secteurs d'alerte et mode urgence*.
+
 ## 2.54.0
 
 ### 🆘 Résilience et aide à la population : messages-balises, alertes prioritaires, autonomie des nœuds

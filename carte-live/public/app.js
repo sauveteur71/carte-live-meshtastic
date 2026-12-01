@@ -2128,7 +2128,7 @@ function popupSignalement(s) {
     <div class="note">par ${esc(s.auteur)} ${ilYa(s.cree)} · jusqu’au ${new Date(s.expire).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}<br><span class="mono">${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}</span></div>
     ${s.source === 'radio' ? `<div class="note">📻 reçu par radio${s.canal ? ' sur ' + esc(s.canal) : ''} (point de passage)</div>` : ''}
     ${(s.envois.mt || []).map((e) => etatEnvoiSig(e, 'Meshtastic')).join('')}${etatEnvoiSig(s.envois.mc, 'MeshCore')}
-    ${s.actif ? `<div class="actions-prop"><button class="mini principal" data-fin title="${s.source === 'radio' ? 'Le retirer de la carte' : 'Annoncer la fin en LoRa et retirer le point des applis'}">✅ Terminé</button>${s.source === 'radio' ? '' : '<button class="mini" data-renvoi title="Renvoyer en LoRa">↻ Renvoyer</button>'}</div>` : `<div class="note">${s.fin ? 'Terminé par ' + esc(s.finPar || '?') + ' ' + ilYa(s.fin) : 'Expiré'}</div>`}`;
+    ${s.actif ? `<div class="actions-prop"><button class="mini principal" data-fin title="${s.source === 'radio' ? 'Le retirer de la carte' : 'Annoncer la fin en LoRa et retirer le point des applis'}">✅ Terminé</button>${s.source === 'radio' ? '' : '<button class="mini" data-renvoi title="Renvoyer en LoRa">↻ Renvoyer</button>'}${etat.admin && typeof secteurDepuisWaypoint === 'function' ? '<button class="mini" data-secteur title="Créer un secteur d’alerte centré sur ce point de passage (zone reprise telle quelle)">🗺️ Créer un secteur</button>' : ''}</div>` : `<div class="note">${s.fin ? 'Terminé par ' + esc(s.finPar || '?') + ' ' + ilYa(s.fin) : 'Expiré'}</div>`}`;
   const fin = d.querySelector('[data-fin]');
   if (fin) fin.onclick = async () => {
     if (!(await confirmer(s.source === 'radio' ? `Retirer « ${s.titre} » de la carte ?` : `Terminer « ${s.titre} » ? Un message de fin part en LoRa et le point disparaît des applis.`))) return;
@@ -2136,9 +2136,13 @@ function popupSignalement(s) {
   };
   const rv = d.querySelector('[data-renvoi]');
   if (rv) rv.onclick = async () => { rv.disabled = true; try { await postJson(`/api/signalements/${s.id}/renvoyer`, {}); carte.closePopup(); } catch (e) { alert(e.message); rv.disabled = false; } };
+  const se = d.querySelector('[data-secteur]');
+  if (se) se.onclick = () => { carte.closePopup(); secteurDepuisWaypoint(s); };
   return d;
 }
-async function formSignalement(lat, lon) {
+// pre : préremplissage facultatif (secteur d'alerte publié comme point de passage, voir crise.js) :
+// { titre, details, forme: 'zone'|'ligne', trace (sans l'épingle), type }
+async function formSignalement(lat, lon, pre = {}) {
   await chargerSignalements();
   const r = sig.info;
   if (!r) return;
@@ -2149,7 +2153,7 @@ async function formSignalement(lat, lon) {
   const parDefaut = (c) => Array.isArray(mem.mt) ? mem.mt.includes(c.index) : /^(fr_balise|alerte)$/i.test(c.nom);
   const optMc = r.mc.pret && r.mc.canaux.length ? r.mc.canaux.map((c) => `<option value="${c.index}" ${String(mem.mc) === String(c.index) ? 'selected' : ''}>${c.index} · ${esc(c.nom)}</option>`).join('') : '';
   let cat = mem.cat && r.categories[mem.cat] ? mem.cat : 'routes';
-  let type = Object.keys(r.types).find((k) => r.types[k].cat.includes(cat));
+  let type = pre.type && r.types[pre.type] ? pre.type : Object.keys(r.types).find((k) => r.types[k].cat.includes(cat));
   z.innerHTML = `<div class="form-sig"><h2>🚩 Signaler un événement</h2>
     <div class="note mono">${lat.toFixed(5)}, ${lon.toFixed(5)}</div>
     <div class="cats-sig">${Object.entries(r.categories).map(([k, n]) => `<button type="button" data-cat="${k}">${esc(n)}</button>`).join('')}</div>
@@ -2157,7 +2161,7 @@ async function formSignalement(lat, lon) {
     <div class="parametres">
       <label>Titre <input id="sig-titre" maxlength="60"></label>
       <label>Précisions <input id="sig-details" maxlength="140" placeholder="RD 103 entre Vorey et Retournac, 40 cm d’eau…"></label>
-      <label>Forme <select id="sig-forme"><option value="point">📍 Un point</option><option value="ligne">〰️ Un tronçon (route entre deux points ou plus)</option><option value="zone">⬠ Une zone (périmètre)</option></select></label>
+      <label>Forme <select id="sig-forme"><option value="point" ${!pre.forme || pre.forme === 'point' ? 'selected' : ''}>📍 Un point</option><option value="ligne" ${pre.forme === 'ligne' ? 'selected' : ''}>〰️ Un tronçon (route entre deux points ou plus)</option><option value="zone" ${pre.forme === 'zone' ? 'selected' : ''}>⬠ Une zone (périmètre)</option></select></label>
       <label>Durée <select id="sig-duree">${r.durees.map((h) => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${h < 24 ? h + ' h' : h / 24 + ' j'}</option>`).join('')}</select></label>
     </div>
     <h4>Meshtastic <small>point de passage (carte des applis, Bipper, GerMaCrise)</small></h4>
@@ -2194,11 +2198,13 @@ async function formSignalement(lat, lon) {
   };
   z.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => montrerCat(b.dataset.cat)));
   montrerCat(cat);
-  $('#sig-titre').value = r.types[type].nom;
+  $('#sig-titre').value = pre.titre ? String(pre.titre).slice(0, 60) : r.types[type].nom;
+  if (pre.details) $('#sig-details').value = String(pre.details).slice(0, 140);
   z.querySelectorAll('input, select').forEach((e) => { if (!e.dataset.mt) e.addEventListener('input', apercu); e.addEventListener('change', apercu); });
   apercu();
   // Tronçon ou zone : les points suivants se posent en touchant la carte ; le premier point reste celui du signalement
-  const trace = [[lat, lon]];
+  // (pré-rempli : secteur publié comme point de passage — le contour vient du secteur, voir crise.js)
+  const trace = [[lat, lon], ...(Array.isArray(pre.trace) ? pre.trace : [])];
   let dessin = null;
   // Zone : le périmètre est formé des points posés sur la carte (le point du signalement, souvent au milieu de la
   // zone, reste l'épingle et n'entre pas dans le contour, sinon le polygone se croisait en « nœud papillon ») ;
@@ -2232,6 +2238,7 @@ async function formSignalement(lat, lon) {
   };
   function poser(ev) { if (!document.querySelector('#fiche-contenu .form-sig')) { finTrace(); if (dessin) dessin.remove(); return; } if (trace.length < 40) trace.push([ev.latlng.lat, ev.latlng.lng]); majTrace(); }
   $('#sig-forme').onchange = majTrace;
+  if (pre.forme && pre.forme !== 'point') majTrace(); // contour déjà fourni (secteur publié comme point de passage)
   $('#sig-envoyer').onclick = async () => {
     const forme = $('#sig-forme').value;
     if (forme !== 'point' && trace.length < (forme === 'zone' ? 4 : 2)) { $('#sig-retour').textContent = forme === 'zone' ? 'Posez au moins 3 points sur la carte pour la zone.' : 'Posez au moins un deuxième point sur la carte pour le tronçon.'; return; }

@@ -12,6 +12,9 @@ Right-click (or long press) on the map › **🚩 Report an event here**, then:
 ## Section or area
 **Shape**: *A point* (default), *A section* (flooded road between two or more points) or *An area* (perimeter). For a section or an area, tap the map to place the next points (“Remove the last one” to correct). The drawing shows in red on the map and on the public map. Over LoRa, the waypoint stays at the first point; a section's text message also gives its end point.
 
+## Towards an alert sector
+An active report's card offers an administrator **🗺️ Create a sector**: pre-fills an [[alert sector|Secteurs-et-mode-urgence]] on that point (the area is reused as is if the report is one, otherwise a circle with a radius you choose). The other way round, a sector's card offers **📡 Publish as a waypoint**, which sends it here as an area report (a circle approximated by a 24-sided polygon). Details on the *[[Alert sectors|Secteurs-et-mode-urgence]]* page.
+
 ## Bipper / GerMaCrise alerts
 *Tools › 🚩 Reports*, **📟 Bipper alerts** block (managers): type (alert, rescue, watch, info), channel (default **Alerte**), text and targeted entities. The map sends `#alerte N text #entity` with an increasing number, in the format of Bipper pagers and GerMaCrise (F4EED). The pagers' **read receipts** (`Pager ACK alerte #N …`) show under the alert, with the node's name. **✅ Close** sends `#fin N`.
 

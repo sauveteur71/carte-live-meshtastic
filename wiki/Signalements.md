@@ -12,6 +12,9 @@ Clic droit (ou appui long) sur la carte › **🚩 Signaler un événement ici**
 ## Tronçon ou zone
 **Forme** : *Un point* (par défaut), *Un tronçon* (route inondée entre deux points ou plus) ou *Une zone* (périmètre). Pour un tronçon ou une zone, touchez la carte pour poser les points suivants (« Retirer le dernier » pour corriger). Le tracé s'affiche en rouge sur la carte et sur la carte publique. En LoRa, le point de passage reste au premier point ; le message texte d'un tronçon donne aussi son point d'arrivée.
 
+## Vers un secteur d'alerte
+La fiche d'un signalement actif propose, pour un administrateur, **🗺️ Créer un secteur** : pré-remplit un [[secteur d'alerte|Secteurs-et-mode-urgence]] sur ce point (zone reprise telle quelle si le signalement en est une, sinon cercle à rayon choisi). Dans l'autre sens, la fiche d'un secteur propose **📡 Publier comme point de passage**, qui l'envoie ici en signalement zone (cercle approché par un polygone à 24 sommets). Détails dans la page *[[Secteurs d'alerte|Secteurs-et-mode-urgence]]*.
+
 ## Alertes Bipper / GerMaCrise
 *Outils › 🚩 Signalements*, bloc **📟 Alertes Bipper** (gestionnaires) : type (alerte, secours, vigilance, info), canal (par défaut **Alerte**), texte et entités visées. La carte envoie `#alerte N texte #entité` avec un numéro qui s'incrémente, au format des pagers Bipper et de GerMaCrise (F4EED). Les **accusés de lecture** des pagers (`Pager ACK alerte #N …`) s'affichent sous l'alerte, avec le nom du nœud. **✅ Clôturer** envoie `#fin N`.
 

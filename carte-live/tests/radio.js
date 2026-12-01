@@ -1326,6 +1326,7 @@ test('Recherche dans les messages : texte, accents, nom actuel de l’expéditeu
 
 // ---------- Secteurs d'alerte (géorepérage) et mode urgence ----------
 const geo = require('../src/secteurs');
+const GeoSecteur = require('../public/geo-secteur.js');
 // Point à d mètres au nord (ou au sud si d < 0) d'un point donné
 const auNord = (p, d) => ({ lat: p.lat + d / 111195, lon: p.lon });
 function secteursEssai(extra = {}) {
@@ -1389,6 +1390,33 @@ test('Secteurs : géométrie (point dans polygone, distance signée, précision 
   assert.throws(() => geo.valider({ nom: 'x', forme: 'cercle', centre: CENTRE, rayon: 500 }), /équipe ou à des nœuds/);
   assert.throws(() => geo.valider({ nom: 'x', forme: 'cercle', centre: CENTRE, rayon: 10 }), /Rayon/);
   assert.throws(() => geo.valider({ nom: 'x', forme: 'cercle', centre: CENTRE, rayon: 500, noeudsMc: ['AB'] }), /64 caractères/);
+});
+
+test('Secteurs ↔ waypoints : contour approchant un cercle, centre approché d’un polygone (public/geo-secteur.js)', () => {
+  // Le protobuf Waypoint de Meshtastic ne porte pas de rayon : un secteur-cercle publié comme point de passage
+  // est approché par un polygone régulier. Chaque sommet doit retomber à (environ) le rayon voulu du centre, et
+  // les sommets doivent être répartis tout autour (pas tous du même côté).
+  const pts = GeoSecteur.pointsCercle(CENTRE, 1000, 24);
+  assert.equal(pts.length, 24);
+  for (const [lat, lon] of pts) {
+    const d = geo.distance(CENTRE, { lat, lon });
+    assert.ok(Math.abs(d - 1000) < 2, `sommet à ≈ 1000 m du centre, mesuré ${d.toFixed(1)} m`);
+  }
+  // Deux sommets consécutifs sont à la même distance l'un de l'autre (régulièrement espacés)
+  const pas0 = geo.distance({ lat: pts[0][0], lon: pts[0][1] }, { lat: pts[1][0], lon: pts[1][1] });
+  const pas1 = geo.distance({ lat: pts[1][0], lon: pts[1][1] }, { lat: pts[2][0], lon: pts[2][1] });
+  assert.ok(Math.abs(pas0 - pas1) < 1, 'sommets régulièrement espacés');
+  // Nord et sud du centre sont bien de part et d'autre (le contour n'est pas replié sur un seul côté)
+  assert.ok(pts.some(([lat]) => lat > CENTRE.lat) && pts.some(([lat]) => lat < CENTRE.lat));
+  // Un seul sommet (dégénéré) : pas d'exception, le point retombe à la bonne distance
+  assert.equal(GeoSecteur.pointsCercle(CENTRE, 500, 1).length, 1);
+  // Centre approché d'un contour : moyenne simple des sommets, pas le centre de masse pondéré par l'aire
+  const carre = [[45.00, 3.80], [45.00, 3.90], [45.02, 3.90], [45.02, 3.80]];
+  const c = GeoSecteur.centreApprox(carre);
+  assert.ok(Math.abs(c.lat - 45.01) < 1e-9 && Math.abs(c.lon - 3.85) < 1e-9);
+  // Triangle : la moyenne des sommets doit rester à l'intérieur du triangle
+  const tri = [[45.00, 3.80], [45.02, 3.80], [45.01, 3.84]];
+  assert.equal(geo.pointDansPolygone(GeoSecteur.centreApprox(tri), tri), true);
 });
 
 test('Secteurs : sortie confirmée par 2 positions, bordure et aller-retour sans alerte, anti-rebond, LoRa', () => {
