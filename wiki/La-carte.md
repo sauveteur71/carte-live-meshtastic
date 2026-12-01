@@ -29,6 +29,7 @@ La bulle prévient, elle n'empêche rien : c'est toujours le serveur qui accepte
 - **Mesurées** : SNR reçu par les passerelles, voisinage (NeighborInfo), traceroutes. Couleur selon le SNR, période réglable (*Liens 24 h*).
 - **Liaisons à sens unique** et **relais sourds** (*Réseau › Liaisons*) : un relais qui émet bien mais entend mal, avec l'écart estimé en dB.
 - **Chemins mesurés** : traceroutes automatiques, avec le SNR de chaque saut.
+- **Liaison invraisemblable** : trait en pointillés fins d'une couleur à part (jamais utilisée pour le SNR), avec une info-bulle qui l'explique. Signalée quand la distance réelle entre les deux nœuds dépasse largement la portée plausible du preset radio du réseau (marge généreuse : un vrai DX longue distance en vue directe reste possible et n'est jamais signalé). La cause la plus probable est un pont MQTT communautaire qui réémet localement en LoRa un paquet reçu par MQTT depuis un réseau lointain (parfois à des centaines de km), plutôt qu'une vraie réception radio directe. La liaison reste affichée et cliquable : elle n'est jamais masquée, seulement signalée. Réglage de la borne (et sa marge au-delà du preset) dans *Réglages › Seuils et alertes › Liaison directe jugée suspecte au-delà de*.
 
 ## Trafic en direct
 Chaque paquet est animé : une comète parcourt le trajet saut par saut, les liaisons empruntées s'allument et les axes les plus utilisés depuis 10 min sont soulignés. Quand les relais intermédiaires ne sont pas connus, le trajet le plus probable est tracé en pointillé.

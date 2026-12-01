@@ -83,7 +83,9 @@ const fs = require('fs');
 const journal = (...a) => console.log(new Date().toISOString(), ...a);
 
 const stockage = creerStockage(config.fichierBase);
-const reseau = creerReseau(stockage, config);
+// presetReseau est une déclaration de fonction (hissée) définie plus bas dans ce fichier : la référence est
+// valide dès maintenant, l'appel réel n'a lieu qu'au traitement d'un paquet, bien après le chargement du module.
+const reseau = creerReseau(stockage, config, () => presetReseau());
 const canaux = preparerCanaux(config.canaux);
 journal(`Canaux configurés : ${canaux.map((c) => `${c.nom} (hachage ${c.hachage})`).join(', ')}`);
 const canauxMc = preparerCanauxMc(config.meshcore.canaux);
@@ -5188,7 +5190,7 @@ async function purgeHoraire() {
   const t0 = Date.now();
   const nMt = await stockage.purger(config.retentionJours, config.messagesRetentionJours);
   const n = nMt + chronoTache('purge MeshCore', () => reseauMc.purger(config.retentionJours, config.meshcore.retentionPaquetsJours));
-  chronoTache('nettoyage des liens impossibles', () => reseau.nettoyer());
+  chronoTache('signalement des liens invraisemblables', () => reseau.nettoyer());
   return { n, dureeS: Math.round((Date.now() - t0) / 100) / 10 };
 }
 setInterval(() => purgeHoraire().then(({ n, dureeS }) => {
@@ -5200,7 +5202,7 @@ stockage.purger(config.retentionJours, config.messagesRetentionJours).catch((e) 
 setTimeout(() => reseauMc.purger(config.retentionJours, config.meshcore.retentionPaquetsJours), 60000);
 {
   const n = reseau.nettoyer();
-  if (n.positions || n.liens) journal(`Nettoyage : ${n.positions} position(s) invalide(s), ${n.liens} lien(s) impossible(s) supprimés`);
+  if (n.positions || n.liens) journal(`Nettoyage : ${n.positions} position(s) invalide(s) effacée(s), ${n.liens} lien(s) invraisemblable(s) signalé(s) comme suspect(s)`);
 }
 
 serveur.listen(config.port, () => journal(`Carte live Meshtastic à l'écoute sur le port ${config.port}`));

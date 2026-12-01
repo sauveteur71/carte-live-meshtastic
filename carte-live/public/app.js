@@ -44,6 +44,11 @@ const SNR = [
   { min: -Infinity, nom: 'Limite', hex: '#ff5c6c' },
 ];
 const couleurSnr = (snr) => (snr == null ? '#7d8fa3' : SNR.find((s) => snr >= s.min).hex);
+// Liaison directe invraisemblable pour la distance réelle entre les deux nœuds et la portée plausible du preset
+// radio (voir src/portee-presets.js) : probablement un pont MQTT distant qui réémet localement en LoRa un
+// paquet reçu depuis un réseau lointain. Couleur très distincte de la palette SNR (jamais utilisée ailleurs sur
+// la carte) pour qu'elle saute aux yeux sans se confondre avec une mauvaise liaison radio ordinaire.
+const COULEUR_SUSPECT = '#d946ef';
 
 const etat = {
   config: null,
@@ -545,7 +550,6 @@ function dessinerLiens() {
     const noeudA = etat.noeuds.get(l.a), noeudB = etat.noeuds.get(l.b);
     if (!noeudA || !noeudB || noeudA.lat == null || noeudB.lat == null) continue;
     if (etat.zone && !dansZone(noeudA) && !dansZone(noeudB)) continue;
-    if (distanceKm(noeudA, noeudB) > (etat.config.lienDistanceMaxKm || 120)) continue;
     const cle = [Math.min(l.a, l.b), Math.max(l.a, l.b), l.source].join(':');
     const f = fusion.get(cle);
     if (!f) fusion.set(cle, { ...l, noeudA, noeudB });
@@ -553,6 +557,7 @@ function dessinerLiens() {
       f.nb += l.nb;
       f.dernierVu = Math.max(f.dernierVu, l.dernierVu);
       if (l.snr != null && (f.snr == null || l.snr > f.snr)) f.snr = l.snr;
+      if (l.suspect) f.suspect = true;
     }
   }
   for (const l of fusion.values()) {
@@ -560,18 +565,21 @@ function dessinerLiens() {
     const opacite = Math.max(0.18, 0.85 - age * 0.7);
     const style = {
       pane: 'liens',
-      color: couleurSnr(l.snr),
-      weight: epaisseurLien(Math.min(1 + Math.log2(1 + l.nb) * 0.6, 4)),
-      opacity: opaciteLien(opacite),
-      dashArray: l.source === 'voisinage' ? '6 5' : l.source === 'traceroute' ? '2 5' : null,
+      color: l.suspect ? COULEUR_SUSPECT : couleurSnr(l.snr),
+      weight: epaisseurLien(Math.min(1 + Math.log2(1 + l.nb) * 0.6, 4) + (l.suspect ? 0.6 : 0)),
+      opacity: opaciteLien(l.suspect ? Math.max(opacite, 0.7) : opacite),
+      dashArray: l.suspect ? '1 7' : l.source === 'voisinage' ? '6 5' : l.source === 'traceroute' ? '2 5' : null,
     };
     const ligne = L.polyline([[l.noeudA.lat, l.noeudA.lon], [l.noeudB.lat, l.noeudB.lon]], style);
-    const dist = distanceKm(l.noeudA, l.noeudB);
+    const dist = l.distanceKm ?? distanceKm(l.noeudA, l.noeudB);
     ligne.bindTooltip(
       `<b>${esc(nomNoeud(l.a))} ↔ ${esc(nomNoeud(l.b))}</b><br>` +
         `${{ rf: 'Liaison radio directe', voisinage: 'Voisinage déclaré', traceroute: 'Traceroute' }[l.source]}` +
         `<br>SNR ${fmt(l.snr, 1, ' dB')}${l.rssi != null ? ' · RSSI ' + fmt(l.rssi, 0, ' dBm') : ''}` +
-        `<br>${l.nb} observation${l.nb > 1 ? 's' : ''} · ${dist != null ? fmt(dist, 1, ' km') : ''} · ${ilYa(l.dernierVu)}`,
+        `<br>${l.nb} observation${l.nb > 1 ? 's' : ''} · ${dist != null ? fmt(dist, 1, ' km') : ''} · ${ilYa(l.dernierVu)}` +
+        (l.suspect
+          ? '<br><b style="color:' + COULEUR_SUSPECT + '">⚠ Liaison invraisemblable</b><br>Distance bien supérieure à la portée plausible du preset radio : probable pont MQTT distant qui réémet localement en LoRa un paquet reçu depuis un réseau lointain, plutôt qu’une vraie réception radio directe.'
+          : ''),
       { className: 'info', sticky: true }
     );
     ligne.on('click', (e) => { L.DomEvent.stopPropagation(e); ficheLiaison(l.a, l.b); });
@@ -589,12 +597,14 @@ function ficheLiaison(a, b) {
   const bloc = (de, vers) => {
     const l = sens(de.num, vers.num);
     return `<h3>${esc(nomNoeud(vers.num))} entend ${esc(nomNoeud(de.num))}</h3>` + (l.length
-      ? l.sort((x, y) => y.dernierVu - x.dernierVu).map((x) => `<div class="ligne"><span class="point" style="background:${couleurSnr(x.snr)}"></span><span class="titre">${SRC[x.source] || x.source}<small>SNR ${fmt(x.snr, 1, ' dB')}${x.rssi != null ? ' · RSSI ' + fmt(x.rssi, 0, ' dBm') : ''} · ${x.nb} observation${x.nb > 1 ? 's' : ''} · ${ilYa(x.dernierVu)}</small></span></div>`).join('')
+      ? l.sort((x, y) => y.dernierVu - x.dernierVu).map((x) => `<div class="ligne"><span class="point" style="background:${x.suspect ? COULEUR_SUSPECT : couleurSnr(x.snr)}"></span><span class="titre">${SRC[x.source] || x.source}${x.suspect ? ' <b style="color:' + COULEUR_SUSPECT + '">⚠ invraisemblable</b>' : ''}<small>SNR ${fmt(x.snr, 1, ' dB')}${x.rssi != null ? ' · RSSI ' + fmt(x.rssi, 0, ' dBm') : ''} · ${x.nb} observation${x.nb > 1 ? 's' : ''} · ${ilYa(x.dernierVu)}</small></span></div>`).join('')
       : '<div class="vide">Jamais observé dans ce sens (le nœud ne rapporte peut-être pas ce qu’il entend : module Voisinage désactivé, pas de MQTT).</div>');
   };
   const d = distanceKm(na, nb);
+  const suspecte = [...sens(na.num, nb.num), ...sens(nb.num, na.num)].some((x) => x.suspect);
   $('#fiche-contenu').innerHTML = `<h2>Liaison</h2>
     <div class="ident"><a href="#" data-ouvrir="${a}">${esc(nomNoeud(a))}</a> ↔ <a href="#" data-ouvrir="${b}">${esc(nomNoeud(b))}</a>${d != null ? ' · ' + fmt(d, 1, ' km') : ''}</div>
+    ${suspecte ? `<p class="note" style="color:${COULEUR_SUSPECT}">⚠ Liaison invraisemblable : distance bien supérieure à la portée plausible du preset radio local. Probablement un pont MQTT distant qui réémet localement en LoRa un paquet reçu depuis un réseau lointain, plutôt qu’une vraie réception radio directe.</p>` : ''}
     ${bloc(na, nb)}${bloc(nb, na)}
     <div class="actions-prop"><button class="principal" id="liaison-profil">⛰️ Profil de relief et bilan de liaison</button><button data-ouvrir="${a}">Fiche ${esc(nomNoeud(a))}</button><button data-ouvrir="${b}">Fiche ${esc(nomNoeud(b))}</button></div>
     ${!(na.infrastructure || na.passerelle) || !(nb.infrastructure || nb.passerelle) ? '<p class="note">Un des deux nœuds est un client : il n’apparaît que si la catégorie « Clients » est affichée dans la légende.</p>' : ''}`;

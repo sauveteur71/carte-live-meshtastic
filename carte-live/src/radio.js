@@ -10,6 +10,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { racine, types, decoderMessage, preparerCanaux, idNoeud, ROLES, MATERIELS, positionValide } = require('./decodeur');
+const { distanceKm } = require('./reseau');
+const { porteePlausibleKm } = require('./portee-presets');
 const RouteDiscovery = racine.lookupType('meshtastic.RouteDiscovery');
 
 const FromRadio = racine.lookupType('meshtastic.FromRadio');
@@ -259,10 +261,15 @@ function creerSourceRadio(stockage, config, canauxGlobaux, rappels, agents = nul
         q.histoTelemetrie.run({ ...t, temperature: null, humidite: null, pression: null });
       }
     }
-    // Voisin direct du module, entendu en radio
+    // Voisin direct du module, entendu en radio. Liaison trop longue pour le preset réellement réglé sur le
+    // module (marge généreuse, voir portee-presets.js) : probable pont MQTT distant réémis localement en LoRa —
+    // gardée mais signalée suspecte, jamais masquée.
     const local = etat.noeudLocal;
     if (local != null && num !== local && sauts === 0 && !n.viaMqtt && vu && n.snr) {
-      q.lien.run({ a: num, b: local, source: 'rf', snr: n.snr, rssi: null, heure: vu });
+      const na = q.noeud.get(num), nb = q.noeud.get(local);
+      const d = na && nb && na.lat != null && nb.lat != null ? distanceKm(na, nb) : null;
+      const suspect = d != null && d > Math.max(config.lienDistanceMaxKm || 120, porteePlausibleKm(preset));
+      q.lien.run({ a: num, b: local, source: 'rf', snr: n.snr, rssi: null, heure: vu, distanceKm: d, suspect: suspect ? 1 : 0 });
     }
   }
 

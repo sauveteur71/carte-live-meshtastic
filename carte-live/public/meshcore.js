@@ -66,9 +66,11 @@ function mcDansVue(n) {
   if (!mc.emprise) mc.emprise = carte.getBounds().pad(0.3);
   return mc.emprise.contains([n.lat, n.lon]);
 }
-// Liaisons invraisemblables : un chemin déduit des empreintes de répéteurs (1 octet = collisions fréquentes)
-// au-delà de 60 km est presque toujours une mauvaise identification ; au-delà de 150 km pour une mesure.
-const MC_DIST_MAX = { chemin: 60, rf: 150, trace: 150, voisinage: 150 };
+// Chemin déduit des empreintes de répéteurs (1 octet = collisions fréquentes) : au-delà de 60 km, presque
+// toujours une mauvaise identification plutôt qu'un pont MQTT (on écarte, le serveur ne peut pas lever cette
+// ambiguïté-là). Au-delà de la portée plausible du preset, en revanche, une vraie mesure (rf, trace, voisinage)
+// n'est plus écartée mais signalée « suspecte » par le serveur (champ l.suspect) : voir mcDessinerLiens.
+const MC_DIST_MAX_CHEMIN_KM = 60;
 const MC_LIENS_MAX = 500;
 
 // ---- Choix du réseau affiché : Meshtastic, MeshCore ou les deux ------------------------------------
@@ -172,27 +174,34 @@ function mcDessinerLiens() {
     if (!mcDansVue(a) && !mcDansVue(b)) continue;
     // Vue large : seulement les liaisons mesurées (les chemins déduits surchargent la carte)
     if (l.source === 'chemin' && carte.getZoom() < 9) continue;
-    const dkm = distanceKm(a, b);
-    if (dkm != null && dkm > (MC_DIST_MAX[l.source] || 150)) continue;
+    if (l.source === 'chemin' && distanceKm(a, b) > MC_DIST_MAX_CHEMIN_KM) continue;
     const cle = [l.a < l.b ? l.a : l.b, l.a < l.b ? l.b : l.a, l.source].join(':');
     const f = fusion.get(cle);
     if (!f) fusion.set(cle, { ...l, na: a, nbN: b });
-    else { f.nb += l.nb; f.dernierVu = Math.max(f.dernierVu, l.dernierVu); if (l.snr != null && (f.snr == null || l.snr > f.snr)) f.snr = l.snr; }
+    else {
+      f.nb += l.nb; f.dernierVu = Math.max(f.dernierVu, l.dernierVu);
+      if (l.snr != null && (f.snr == null || l.snr > f.snr)) f.snr = l.snr;
+      if (l.suspect) f.suspect = true;
+    }
   }
   // Au plus MC_LIENS_MAX liaisons : les plus observées d'abord
   const retenus = [...fusion.values()].sort((x, y) => y.nb - x.nb).slice(0, MC_LIENS_MAX);
   for (const l of retenus) {
     const age = (maintenant - l.dernierVu) / fenetre;
     const ligne = L.polyline([[l.na.lat, l.na.lon], [l.nbN.lat, l.nbN.lon]], {
-      pane: 'liens', color: l.source === 'chemin' && l.snr == null ? '#fb923c' : couleurSnr(l.snr),
-      weight: epaisseurLien(Math.min(1 + Math.log2(1 + l.nb) * 0.6, 4)), opacity: opaciteLien(Math.max(0.2, 0.85 - age * 0.7)),
-      dashArray: l.source === 'chemin' ? '5 6' : l.source === 'trace' ? '2 5' : l.source === 'voisinage' ? '9 4 2 4' : null, className: 'lien-mc',
+      pane: 'liens', color: l.suspect ? COULEUR_SUSPECT : l.source === 'chemin' && l.snr == null ? '#fb923c' : couleurSnr(l.snr),
+      weight: epaisseurLien(Math.min(1 + Math.log2(1 + l.nb) * 0.6, 4) + (l.suspect ? 0.6 : 0)),
+      opacity: opaciteLien(l.suspect ? Math.max(0.2, 0.85 - age * 0.7, 0.7) : Math.max(0.2, 0.85 - age * 0.7)),
+      dashArray: l.suspect ? '1 7' : l.source === 'chemin' ? '5 6' : l.source === 'trace' ? '2 5' : l.source === 'voisinage' ? '9 4 2 4' : null, className: 'lien-mc',
     });
-    const d = distanceKm(l.na, l.nbN);
+    const d = l.distanceKm ?? distanceKm(l.na, l.nbN);
     ligne.bindTooltip(`<b>${esc(l.na.nom || l.na.id)} ↔ ${esc(l.nbN.nom || l.nbN.id)}</b> <small>MeshCore</small><br>` +
       `${{ rf: 'Liaison radio mesurée (dernier saut vers un observateur)', chemin: 'Liaison déduite du chemin d’un paquet', trace: 'Mesure directe (trace ou découverte, SNR mesuré)', voisinage: 'Voisin déclaré par le répéteur (SNR mesuré par lui)' }[l.source]}` +
       `${l.snr != null ? '<br>SNR ' + fmt(l.snr, 1, ' dB') : ''}${l.rssi != null ? ' · RSSI ' + fmt(l.rssi, 0, ' dBm') : ''}` +
-      `<br>${l.nb} observation${l.nb > 1 ? 's' : ''}${d != null ? ' · ' + fmt(d, 1, ' km') : ''} · ${ilYa(l.dernierVu)}`, { className: 'info', sticky: true });
+      `<br>${l.nb} observation${l.nb > 1 ? 's' : ''}${d != null ? ' · ' + fmt(d, 1, ' km') : ''} · ${ilYa(l.dernierVu)}` +
+      (l.suspect
+        ? '<br><b style="color:' + COULEUR_SUSPECT + '">⚠ Liaison invraisemblable</b><br>Distance bien supérieure à la portée plausible du réglage MeshCore : probable pont MQTT distant qui réémet localement en LoRa un paquet reçu depuis un réseau lointain.'
+        : ''), { className: 'info', sticky: true });
     ligne.addTo(mc.coucheLiens);
   }
 }

@@ -9,6 +9,7 @@
 const { decoderPaquet, resumer, ROLES_FR } = require('./paquet');
 const { distanceKm } = require('../reseau');
 const { lectureRapide } = require('../base');
+const { porteePlausibleKm } = require('../portee-presets');
 
 const ROLES_RELAIS = new Set(['repeteur', 'salon']);
 
@@ -38,6 +39,7 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
     CREATE INDEX IF NOT EXISTS idx_mc_receptions_obs ON mc_receptions(observateur, heure);
     CREATE TABLE IF NOT EXISTS mc_liens (
       a TEXT, b TEXT, source TEXT, snr REAL, rssi REAL, nb INTEGER DEFAULT 1, premier_vu INTEGER, dernier_vu INTEGER,
+      distance_km REAL, suspect INTEGER,
       PRIMARY KEY (a, b, source)
     );
     CREATE INDEX IF NOT EXISTS idx_mc_liens_heure ON mc_liens(dernier_vu);
@@ -58,6 +60,11 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
   // Colonnes ajoutées après coup
   if (!db.prepare('PRAGMA table_info(mc_messages)').all().some((c) => c.name === 'region')) db.exec('ALTER TABLE mc_messages ADD COLUMN region TEXT');
   if (!db.prepare('PRAGMA table_info(mc_messages)').all().some((c) => c.name === 'taille_hachage')) db.exec('ALTER TABLE mc_messages ADD COLUMN taille_hachage INTEGER');
+  // Liaison invraisemblable pour la distance réelle entre les deux nœuds et la portée plausible du réglage
+  // MeshCore (voir ../portee-presets.js) : probable pont MQTT distant réémis localement en LoRa — gardée mais
+  // signalée, jamais masquée (voir lier() ci-dessous).
+  if (!db.prepare('PRAGMA table_info(mc_liens)').all().some((c) => c.name === 'distance_km')) db.exec('ALTER TABLE mc_liens ADD COLUMN distance_km REAL');
+  if (!db.prepare('PRAGMA table_info(mc_liens)').all().some((c) => c.name === 'suspect')) db.exec('ALTER TABLE mc_liens ADD COLUMN suspect INTEGER');
   const q = {
     noeud: db.prepare('SELECT * FROM mc_noeuds WHERE cle = ?'),
     noeuds: lectureRapide(db.prepare('SELECT * FROM mc_noeuds ORDER BY dernier_vu DESC')),
@@ -80,11 +87,12 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
           de = COALESCE(mc_paquets.de, excluded.de)
         RETURNING rowid, nb_receptions`),
     reception: db.prepare('INSERT OR IGNORE INTO mc_receptions (paquet, observateur, heure, snr, rssi, chemin, dernier_saut, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
-    lien: db.prepare(`INSERT INTO mc_liens (a, b, source, snr, rssi, nb, premier_vu, dernier_vu) VALUES (@a, @b, @source, @snr, @rssi, 1, @heure, @heure)
+    lien: db.prepare(`INSERT INTO mc_liens (a, b, source, snr, rssi, nb, premier_vu, dernier_vu, distance_km, suspect) VALUES (@a, @b, @source, @snr, @rssi, 1, @heure, @heure, @distanceKm, @suspect)
         ON CONFLICT(a, b, source) DO UPDATE SET
           snr = CASE WHEN excluded.snr IS NULL THEN mc_liens.snr WHEN mc_liens.snr IS NULL THEN excluded.snr ELSE ROUND(mc_liens.snr * 0.7 + excluded.snr * 0.3, 2) END,
           rssi = CASE WHEN excluded.rssi IS NULL THEN mc_liens.rssi WHEN mc_liens.rssi IS NULL THEN excluded.rssi ELSE ROUND(mc_liens.rssi * 0.7 + excluded.rssi * 0.3, 1) END,
-          nb = mc_liens.nb + 1, dernier_vu = MAX(mc_liens.dernier_vu, excluded.dernier_vu)`),
+          nb = mc_liens.nb + 1, dernier_vu = MAX(mc_liens.dernier_vu, excluded.dernier_vu),
+          distance_km = excluded.distance_km, suspect = excluded.suspect`),
     liens: db.prepare('SELECT * FROM mc_liens WHERE dernier_vu >= ?'),
     paquets: db.prepare(`SELECT p.*, (SELECT COUNT(DISTINCT r.observateur) FROM mc_receptions r WHERE r.paquet = p.rowid) AS nb_observateurs
         FROM mc_paquets p ORDER BY p.heure DESC LIMIT ?`),
@@ -183,10 +191,20 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
     return res;
   }
 
+  // Borne de vraisemblance d'une liaison directe : la plus généreuse entre le réglage de l'administrateur
+  // (LIEN_DISTANCE_MAX_KM) et la portée plausible du réglage MeshCore (voir ../portee-presets.js). Au-delà, la
+  // liaison est gardée (signalée « suspecte » à l'affichage, voir reseau.js côté Meshtastic pour le même choix)
+  // plutôt que supprimée : le cas le plus probable à cette distance est un pont MQTT distant qui réémet
+  // localement en LoRa un paquet reçu depuis un réseau lointain, mais l'information reste utile.
+  function borneVraisemblance() {
+    return Math.max(config.lienDistanceMaxKm || 120, porteePlausibleKm('MESHCORE_FR'));
+  }
+
   function lier(a, b, source, snr, rssi, heure) {
     if (!a || !b || a.cle === b.cle) return false;
-    if (a.lat != null && b.lat != null && distanceKm(a, b) > config.lienDistanceMaxKm) return false;
-    q.lien.run({ a: a.cle, b: b.cle, source, snr: snr ?? null, rssi: rssi ?? null, heure });
+    const d = a.lat != null && b.lat != null ? distanceKm(a, b) : null;
+    const suspect = d != null && d > borneVraisemblance();
+    q.lien.run({ a: a.cle, b: b.cle, source, snr: snr ?? null, rssi: rssi ?? null, heure, distanceKm: d, suspect: suspect ? 1 : 0 });
     return true;
   }
 
@@ -339,7 +357,10 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
 
   // depuisMs : fenêtre d'affichage ; dejaVu (heure) : seulement les liens modifiés depuis (mise à jour incrémentale)
   function liens(depuisMs, dejaVu = 0) {
-    return q.liens.all(Math.max(Date.now() - depuisMs, dejaVu || 0)).map((l) => ({ a: l.a, b: l.b, source: l.source, snr: l.snr, rssi: l.rssi, nb: l.nb, dernierVu: l.dernier_vu }));
+    return q.liens.all(Math.max(Date.now() - depuisMs, dejaVu || 0)).map((l) => ({
+      a: l.a, b: l.b, source: l.source, snr: l.snr, rssi: l.rssi, nb: l.nb, dernierVu: l.dernier_vu,
+      distanceKm: l.distance_km, suspect: !!l.suspect,
+    }));
   }
 
   function statistiques() {

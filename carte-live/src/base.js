@@ -74,6 +74,10 @@ function ouvrirBase(fichier) {
   ajouter('receptions', 'sujet', 'TEXT');
   ajouter('noeuds', 'cle_publique', 'TEXT');
   ajouter('noeuds', 'licencie', 'INTEGER'); // mode licencié (radioamateur) : pas de chiffrement, indicatif comme nom
+  // Liaison invraisemblable pour la distance réelle entre les deux nœuds et le preset radio (voir reseau.js,
+  // evaluerLien) : probable pont MQTT distant réémis localement en LoRa. Gardée mais signalée, jamais masquée.
+  ajouter('liens', 'distance_km', 'REAL');
+  ajouter('liens', 'suspect', 'INTEGER');
   db.exec('CREATE INDEX IF NOT EXISTS idx_noeuds_cle ON noeuds(cle_publique)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_paquets_vers ON paquets(vers, heure)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_receptions_gw ON receptions(passerelle, heure)');
@@ -161,11 +165,12 @@ function creerStockage(fichier) {
           sauts = CASE WHEN excluded.sauts IS NOT NULL AND (paquets.sauts IS NULL OR excluded.sauts < paquets.sauts) THEN excluded.sauts ELSE paquets.sauts END
         RETURNING rowid, nb_receptions`),
     reception: db.prepare(`INSERT OR REPLACE INTO receptions (paquet, passerelle, heure, snr, rssi, sauts, relais, relais_num, sujet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-    lien: db.prepare(`INSERT INTO liens (a, b, source, snr, rssi, nb, premier_vu, dernier_vu) VALUES (@a, @b, @source, @snr, @rssi, 1, @heure, @heure)
+    lien: db.prepare(`INSERT INTO liens (a, b, source, snr, rssi, nb, premier_vu, dernier_vu, distance_km, suspect) VALUES (@a, @b, @source, @snr, @rssi, 1, @heure, @heure, @distanceKm, @suspect)
         ON CONFLICT(a, b, source) DO UPDATE SET
           snr = CASE WHEN excluded.snr IS NULL THEN liens.snr WHEN liens.snr IS NULL THEN excluded.snr ELSE ROUND(liens.snr * 0.7 + excluded.snr * 0.3, 2) END,
           rssi = CASE WHEN excluded.rssi IS NULL THEN liens.rssi WHEN liens.rssi IS NULL THEN excluded.rssi ELSE ROUND(liens.rssi * 0.7 + excluded.rssi * 0.3, 1) END,
-          nb = liens.nb + 1, dernier_vu = MAX(liens.dernier_vu, excluded.dernier_vu)`),
+          nb = liens.nb + 1, dernier_vu = MAX(liens.dernier_vu, excluded.dernier_vu),
+          distance_km = excluded.distance_km, suspect = excluded.suspect`),
     noeuds: lectureRapide(db.prepare('SELECT * FROM noeuds ORDER BY dernier_vu DESC')),
     licencie: db.prepare('UPDATE noeuds SET licencie = ? WHERE num = ?'),
     clePublique: db.prepare('UPDATE noeuds SET cle_publique = ? WHERE num = ? AND cle_publique IS NOT ?'),

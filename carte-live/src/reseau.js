@@ -3,6 +3,7 @@
 
 const { idNoeud } = require('./decodeur');
 const signature = require('./signature');
+const { porteePlausibleKm } = require('./portee-presets');
 
 const ROLES_INFRA = new Set(['ROUTER', 'ROUTER_LATE', 'REPEATER', 'ROUTER_CLIENT', 'CLIENT_BASE']);
 const NOEUD_INCONNU = 0xffffffff;
@@ -32,7 +33,8 @@ function distanceKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(s));
 }
 
-function creerReseau(stockage, config) {
+// Preset LoRa par défaut si le serveur ne fournit pas de fonction (ex. ancien test) : au choix le plus répandu
+function creerReseau(stockage, config, presetActuel = () => config.reseauPreset || 'LONG_FAST') {
   const { q } = stockage;
   const s = config.seuils;
   const alertesActives = new Map(); // clé -> alerte (avec date de début)
@@ -43,18 +45,32 @@ function creerReseau(stockage, config) {
     return config.noeudsSurveilles.some((x) => x === n.id || x === n.nom_court || x === n.nom_long);
   }
 
-  function lienPlausible(a, b) {
+  // Borne de vraisemblance d'une liaison directe : la plus généreuse entre le réglage de l'administrateur
+  // (LIEN_DISTANCE_MAX_KM, pensé pour la taille du réseau) et la portée plausible du preset LoRa réellement
+  // utilisé — pour qu'une vraie liaison longue portée sur un preset lent ne soit jamais signalée à tort faute
+  // d'avoir relevé le réglage. Au-delà, la liaison est gardée (voir portee-presets.js) mais signalée « suspecte »
+  // à l'affichage : elle reste utile (un vrai DX exceptionnel, une position de nœud imprécise…) mais le cas le
+  // plus probable, à cette distance, est un pont MQTT communautaire qui réémet localement en LoRa un paquet
+  // reçu depuis un réseau lointain.
+  function borneVraisemblance() {
+    return Math.max(config.lienDistanceMaxKm || 120, porteePlausibleKm(presetActuel()));
+  }
+
+  // Distance réelle entre deux nœuds et verdict de vraisemblance pour une liaison directe déduite entre eux
+  // (position de l'un des deux inconnue : on ne peut rien évaluer, la liaison n'est jamais marquée suspecte).
+  function evaluerLien(a, b) {
     const na = q.noeud.get(a), nb = q.noeud.get(b);
-    if (!na || !nb || na.lat == null || nb.lat == null) return true;
-    return distanceKm(na, nb) <= config.lienDistanceMaxKm;
+    if (!na || !nb || na.lat == null || nb.lat == null) return { distanceKm: null, suspect: false };
+    const d = distanceKm(na, nb);
+    return { distanceKm: d, suspect: d > borneVraisemblance() };
   }
 
   function lier(a, b, source, snr, rssi, heure) {
     if (a == null || b == null || a === b || a === NOEUD_INCONNU || b === NOEUD_INCONNU) return;
-    if (!lienPlausible(a, b)) return;
+    const { distanceKm: d, suspect } = evaluerLien(a, b);
     stockage.assurerNoeud(a, heure);
     stockage.assurerNoeud(b, heure);
-    q.lien.run({ a, b, source, snr: snr ?? null, rssi: rssi ?? null, heure });
+    q.lien.run({ a, b, source, snr: snr ?? null, rssi: rssi ?? null, heure, distanceKm: d, suspect: suspect ? 1 : 0 });
   }
 
   // Index des nœuds positionnés par dernier octet de leur numéro (le seul connu d'un relais, champ relay_node) :
@@ -474,6 +490,7 @@ function creerReseau(stockage, config) {
   function liens(depuisMs) {
     return q.liens.all(Date.now() - depuisMs).map((l) => ({
       a: l.a, b: l.b, source: l.source, snr: l.snr, rssi: l.rssi, nb: l.nb, dernierVu: l.dernier_vu,
+      distanceKm: l.distance_km, suspect: !!l.suspect,
     }));
   }
 
@@ -520,21 +537,29 @@ function creerReseau(stockage, config) {
     };
   }
 
-  // Nettoyage des données invalides déjà enregistrées (positions (0,0), liens à des distances impossibles)
+  // Nettoyage des données invalides déjà enregistrées : positions (0,0), et liens dont la distance (recalculée
+  // avec les positions actuelles des nœuds, qui ont pu bouger ou être corrigées depuis) dépasse la vraisemblance.
+  // Ces liens ne sont plus supprimés (une liaison invraisemblable reste une information utile, voir evaluerLien)
+  // mais seulement marqués « suspects » ou remis à jour (un nœud renuméroté ou repositionné peut redevenir
+  // plausible) pour que la carte les signale au lieu de les faire disparaître.
   function nettoyer() {
     const db = stockage.db;
     const pos = db.prepare('UPDATE noeuds SET lat = NULL, lon = NULL WHERE lat IS NOT NULL AND ABS(lat) < 1 AND ABS(lon) < 1').run().changes;
     db.prepare('DELETE FROM positions WHERE ABS(lat) < 1 AND ABS(lon) < 1').run();
     // Positions lues une seule fois (avant : deux lectures de nœud par lien, plus d'une seconde sur une grosse base)
     const positions = new Map(db.prepare('SELECT num, lat, lon FROM noeuds WHERE lat IS NOT NULL AND lon IS NOT NULL').raw(true).all().map((r) => [r[0], { lat: r[1], lon: r[2] }]));
-    const aSupprimer = [];
-    for (const [a, b, source] of db.prepare('SELECT a, b, source FROM liens').raw(true).iterate()) {
+    const borne = borneVraisemblance();
+    const aMettreAJour = [];
+    for (const [a, b, source, distanceActuelle, suspectActuel] of db.prepare('SELECT a, b, source, distance_km, suspect FROM liens').raw(true).iterate()) {
       const na = positions.get(a), nb = positions.get(b);
-      if (na && nb && distanceKm(na, nb) > config.lienDistanceMaxKm) aSupprimer.push([a, b, source]);
+      if (!na || !nb) continue;
+      const d = distanceKm(na, nb);
+      const suspect = d > borne ? 1 : 0;
+      if (suspect !== (suspectActuel || 0) || Math.abs((distanceActuelle ?? -1) - d) > 0.5) aMettreAJour.push([d, suspect, a, b, source]);
     }
-    const supprimer = db.prepare('DELETE FROM liens WHERE a = ? AND b = ? AND source = ?');
-    if (aSupprimer.length) db.transaction(() => { for (const l of aSupprimer) supprimer.run(...l); })();
-    return { positions: pos, liens: aSupprimer.length };
+    const maj = db.prepare('UPDATE liens SET distance_km = ?, suspect = ? WHERE a = ? AND b = ? AND source = ?');
+    if (aMettreAJour.length) db.transaction(() => { for (const l of aMettreAJour) maj.run(...l); })();
+    return { positions: pos, liens: aMettreAJour.filter((l) => l[1]).length };
   }
   return { nettoyer, integrer, vueNoeud, vueTrame, calculerAlertes, statistiques, noeudsDepuis, liens, detailNoeud, estSurveille, gpsFiges, ROLES_FR };
 }

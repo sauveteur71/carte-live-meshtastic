@@ -186,6 +186,31 @@ test('MeshCore : message de canal entendu par un observateur signalé comme nouv
   fs.rmSync(dossier, { recursive: true, force: true });
 });
 
+// Liaison MeshCore invraisemblable (même logique que côté Meshtastic, voir portee-presets.js) : gardée mais
+// signalée suspecte, jamais masquée (sauf chemin mal résolu : filtré avant d'arriver ici, côté disambiguïsation)
+test('MeshCore : liaison directe invraisemblable pour la portée du réglage français signalée suspecte, jamais masquée', () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-suspect-'));
+  const { creerStockage } = require('../src/base');
+  const { creerReseauMc } = require('../src/meshcore/reseau');
+  const st = creerStockage(path.join(dossier, 'x.db'));
+  const config = { seuils: { actifMinutes: 30, inactifHeures: 24, muetMinutes: 60, tensionVolts: 3.5, batteriePourcent: 20, chargeSolaireVolts: 4, canalPourcent: 25, canalCritiquePourcent: 40, emissionPourcent: 10 }, lienDistanceMaxKm: 120, precisionPublique: 2, retentionJours: 30, zone: [-90, -180, 90, 180] };
+  const r = creerReseauMc(st.db, config, PUBLIC);
+  const rep = 'AA'.repeat(32), proche = 'BB'.repeat(32), loin = 'CC'.repeat(32);
+  r.importerContact({ cle: rep, nom: 'Répéteur Puy', role: 'repeteur', lat: 45.05, lon: 3.9 });
+  r.importerContact({ cle: proche, nom: 'Voisin proche', role: 'client', lat: 45.1, lon: 3.95 }); // ≈ 7 km
+  r.importerContact({ cle: loin, nom: 'Voisin lointain', role: 'client', lat: 48.85, lon: 2.35 }); // Paris, ≈ 330 km
+  r.lierMesure(proche, rep, 'rf', 6, -90);
+  r.lierMesure(loin, rep, 'rf', 6, -90);
+  const parPaire = (a, b) => r.liens(3600000).find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+  const courte = parPaire(proche, rep), longue = parPaire(loin, rep);
+  assert.ok(courte); assert.equal(courte.suspect, false);
+  assert.ok(longue, 'liaison invraisemblable gardée, jamais masquée');
+  assert.equal(longue.suspect, true);
+  assert.ok(longue.distanceKm > 300);
+  st.db.close();
+  fs.rmSync(dossier, { recursive: true, force: true });
+});
+
 // Observatoire CoreScope simulé : paquets bruts lus sur l'API REST, nœuds importés, plafond par minute, zones, panne
 test('MeshCore : observatoire CoreScope (API REST) intégré comme un flux MQTT, plafonné et filtré par zone', async () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-cs-'));
@@ -904,9 +929,49 @@ test('Réseau : relais retrouvé par son dernier octet sans relire toute la tabl
   // Liste complète : objets ordinaires (lecture rapide), mêmes champs qu'avant
   const tous = st.q.noeuds.all();
   assert.equal(tous.length, 4); assert.equal(typeof tous[0].num, 'number'); assert.ok('stats_locales' in tous[0]);
-  // Nettoyage : un lien de 400 km est supprimé
+  // Nettoyage : un lien de 400 km (positions actuelles) est signalé suspect, pas supprimé — l'information reste
+  // utile (voir portee-presets.js : au-delà de la borne, probable pont MQTT plutôt qu'un vrai DX, mais on ne
+  // masque jamais une liaison, on la signale).
   st.db.prepare("INSERT INTO liens (a, b, source, nb, premier_vu, dernier_vu) VALUES (?, ?, 'rf', 1, ?, ?)").run(0x99887744, 0x5a1e00aa, t, t);
   assert.equal(reseau.nettoyer().liens, 1);
+  const ligneNettoyee = st.db.prepare('SELECT suspect, distance_km FROM liens WHERE a = ? AND b = ?').get(0x99887744, 0x5a1e00aa);
+  assert.equal(ligneNettoyee.suspect, 1, 'toujours là, mais signalé suspect au lieu d’être supprimé');
+  assert.ok(ligneNettoyee.distance_km > 300);
+  st.db.close();
+  fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+test('Réseau : liaison directe invraisemblable signalée suspecte selon le preset radio, jamais masquée', () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'suspect-'));
+  const { creerStockage } = require('../src/base');
+  const { creerReseau } = require('../src/reseau');
+  const st = creerStockage(path.join(dossier, 'x.db'));
+  const config = { seuils: { actifMinutes: 30, inactifHeures: 24, muetMinutes: 60, tensionVolts: 3.5, batteriePourcent: 20, chargeSolaireVolts: 4, canalPourcent: 25, canalCritiquePourcent: 40, emissionPourcent: 10 }, lienDistanceMaxKm: 120, noeudsSurveilles: [], canauxTexte: [], precisionPublique: 2 };
+  let preset = 'SHORT_FAST'; // portée plausible généreuse ≈ 100 km (voir portee-presets.js)
+  const reseau = creerReseau(st, config, () => preset);
+  const t = Date.now();
+  const noeud = (num, lat, lon) => st.db.prepare(`INSERT INTO noeuds (num, id, lat, lon, premier_vu, dernier_vu, role) VALUES (?, ?, ?, ?, ?, ?, 'ROUTER')`).run(num, '!' + num.toString(16), lat, lon, t, t);
+  const gw = 0x5a1e00aa, proche = 0x11111111, loin = 0x22222222;
+  noeud(gw, 45.05, 3.9); // passerelle au Puy-en-Velay
+  noeud(proche, 45.10, 3.95); // ≈ 7 km : largement sous la borne, jamais suspect
+  noeud(loin, 48.85, 2.35); // Paris, ≈ 330 km : largement au-delà de la portée plausible en SHORT_FAST
+
+  reseau.integrer({ genre: 'paquet', idPaquet: 1, de: proche, vers: 0xffffffff, port: 'texte', canal: 'LongFast', sauts: 0, numPasserelle: gw, snr: 5, rssi: -90 });
+  reseau.integrer({ genre: 'paquet', idPaquet: 2, de: loin, vers: 0xffffffff, port: 'texte', canal: 'LongFast', sauts: 0, numPasserelle: gw, snr: 5, rssi: -90 });
+
+  const parPaire = (a, b) => reseau.liens(3600000).find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+  const courte = parPaire(proche, gw), longue = parPaire(loin, gw);
+  assert.ok(courte, 'la liaison plausible est bien gardée');
+  assert.equal(courte.suspect, false);
+  assert.ok(longue, 'la liaison invraisemblable est gardée, jamais masquée');
+  assert.equal(longue.suspect, true);
+  assert.ok(longue.distanceKm > 300);
+
+  // Même liaison, mais preset longue portée (LongSlow, borne ≈ 500 km) : plus du tout suspecte à distance égale
+  preset = 'LONG_SLOW';
+  reseau.integrer({ genre: 'paquet', idPaquet: 3, de: loin, vers: 0xffffffff, port: 'texte', canal: 'LongSlow', sauts: 0, numPasserelle: gw, snr: 5, rssi: -90 });
+  assert.equal(parPaire(loin, gw).suspect, false, 'la même distance redevient plausible sur un preset longue portée');
+
   st.db.close();
   fs.rmSync(dossier, { recursive: true, force: true });
 });
@@ -2614,4 +2679,21 @@ test('Sauvegardes : chaque fichier de réglages listé est bien repris, puis rem
   assert.ok(!FICHIERS.some((f) => /\.(bin|db|jpg|png|tar\.gz)$/.test(f)), 'la liste ne doit contenir que du texte');
   st.db.close();
   fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+// ---------- Portée plausible par preset (détection des liaisons invraisemblables / ponts MQTT) ----------
+test('Portée plausible par preset : ordre de grandeur cohérent, preset inconnu replié sur LongFast', () => {
+  const { porteePlausibleKm, PORTEE_PLAUSIBLE_KM, PORTEE_PAR_DEFAUT_KM } = require('../src/portee-presets');
+  // Les presets « longue portée » (bande étroite, SF élevé) portent plus loin que les presets « courts »
+  assert.ok(porteePlausibleKm('VERY_LONG_SLOW') > porteePlausibleKm('LONG_FAST'));
+  assert.ok(porteePlausibleKm('LONG_FAST') > porteePlausibleKm('MEDIUM_FAST'));
+  assert.ok(porteePlausibleKm('MEDIUM_FAST') > porteePlausibleKm('SHORT_TURBO'));
+  assert.equal(porteePlausibleKm('MESHCORE_FR'), PORTEE_PLAUSIBLE_KM.MESHCORE_FR);
+  // Casse ignorée (les rapports de carte et les noms de canaux peuvent varier)
+  assert.equal(porteePlausibleKm('long_fast'), PORTEE_PLAUSIBLE_KM.LONG_FAST);
+  // Preset absent, vide ou inconnu : repli sur la valeur par défaut (LongFast), jamais une exception
+  assert.equal(porteePlausibleKm(null), PORTEE_PAR_DEFAUT_KM);
+  assert.equal(porteePlausibleKm(undefined), PORTEE_PAR_DEFAUT_KM);
+  assert.equal(porteePlausibleKm('PRESET_INCONNU_X'), PORTEE_PAR_DEFAUT_KM);
+  assert.equal(PORTEE_PAR_DEFAUT_KM, PORTEE_PLAUSIBLE_KM.LONG_FAST);
 });
