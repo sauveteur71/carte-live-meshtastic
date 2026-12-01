@@ -51,7 +51,7 @@
 
 <script>
   const $ = (s) => document.querySelector(s);
-  const DEMO = 'http://saint-appo.fr:8095/?consultation';
+  const DEMO = 'https://france.live-mesh-map.fr/';
   const lire = () => { try { return JSON.parse(Appli.cartes()) || []; } catch (e) { return []; } };
   const ecrire = (l) => Appli.enregistrerCartes(JSON.stringify(l));
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
