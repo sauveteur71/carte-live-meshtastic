@@ -579,6 +579,7 @@ async function dlgFonctionsCarte() {
     ['main-courante', '📋 Main courante des signalements', 'Page imprimable des signalements'],
     ['bipper', '📟 Alertes Bipper / GerMaCrise', 'Envoi d’alertes aux pagers'],
     ['feux', '🔥 Feux actifs (satellite)', 'Couche des foyers NASA FIRMS, alertes sur la zone et envoi radio'],
+    ['fiche-papier', '🖨️ Fiche papier de secours', 'Page imprimable : annuaire des canaux et nœuds connus (positions arrondies, comme la carte publique)'],
   ];
   const inter = (attr, coche, titre, texte, extra = '') => `<div class="carte-fonction"><label class="interrupteur"><input type="checkbox" ${attr} ${coche ? 'checked' : ''}><span class="glissiere"></span></label><div class="texte-fonction"><b>${titre}</b><small>${texte}</small>${extra}</div></div>`;
   const patUrl = (vars.PAT_URL && vars.PAT_URL.valeur) || '';
@@ -627,6 +628,7 @@ function dlgFonctionsMasquees() {
     ['main-courante', '📋 Main courante', 'page imprimable des signalements'],
     ['bipper', '📟 Alertes Bipper / GerMaCrise', 'envoi d’alertes aux pagers'],
     ['feux', '🔥 Feux actifs (satellite)', 'couche des foyers NASA FIRMS, alertes sur la zone et envoi radio'],
+    ['fiche-papier', '🖨️ Fiche papier de secours', 'page imprimable : annuaire des canaux et nœuds connus (positions arrondies, comme la carte publique)'],
   ];
   let d = document.getElementById('dlg-fonctions');
   if (!d) { d = document.createElement('dialog'); d.id = 'dlg-fonctions'; d.className = 'large'; document.body.appendChild(d); }
