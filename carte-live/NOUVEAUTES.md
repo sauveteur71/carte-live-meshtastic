@@ -4,6 +4,19 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.53.0
+
+### 💾 Sauvegarde de survie du projet : réinstaller la carte si GitHub et internet disparaissent
+- **Nouveau script `exporter-sauvegarde-complete.sh`** (racine du dépôt) : réunit en une seule archive le code
+  source à son état courant (`git archive`, hors ligne), le relief et le fond de carte hors ligne déjà
+  téléchargés (lus dans le dossier de données ou directement dans le conteneur Docker en service), les
+  instructions de réinstallation pas à pas sans internet, et en option (`--avec-image-docker`) l'image Docker
+  déjà construite, pour une remise en route réellement 100 % hors ligne.
+- Ne reprend jamais les comptes, réglages ni données personnelles : il complète la « Sauvegarde complète » déjà
+  intégrée à la carte (*Gestion › Sauvegarde*), qui elle suppose qu'internet reste disponible ensuite.
+- Voir le wiki, page *Fonctionner sans internet*, section « Sauvegarde de survie du projet lui-même », pour la
+  procédure complète et les limites assumées (reconstruction de l'image sans internet, diffusion par le mesh).
+
 ## 2.52.0
 
 ### 🧰 Provisionner un module : un seul bouton pour préparer un module neuf à distribuer

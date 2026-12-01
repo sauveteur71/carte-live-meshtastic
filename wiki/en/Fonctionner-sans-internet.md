@@ -61,6 +61,77 @@ A "Print / PDF" button (like the map's other printable pages: weekly report, inc
 prints it directly. The administrator can turn this feature off (the "fiche-papier" setting, like the map's
 other optional features) if they'd rather not offer it.
 
+## Backing up the project itself for survival (total outage, GitHub unreachable)
+
+Everything above assumes the map is already running and internet is only missing **around** it. But if GitHub
+itself disappeared (a long outage, a service shutting down…), someone would need to reinstall the map from
+scratch, without depending on any online service. That is the job of the `exporter-sauvegarde-complete.sh`
+script, at the root of the repository.
+
+### What it does
+
+In one command, it bundles into a single `.tar.gz` archive:
+- the project's **source code**, at its current state (`git archive`, offline, no access to GitHub needed);
+- the **relief and offline map tiles already downloaded** (see above), read from the data folder
+  (`--donnees FOLDER`) or straight from the running Docker container (`docker cp`, without stopping the map);
+- a `LISEZ-MOI.txt` file (in French, like the rest of this edition's scripts and interface) with the full,
+  step-by-step offline reinstall procedure;
+- optionally (`--avec-image-docker`), the already-built **Docker image**, for the architecture of the machine
+  running the script (amd64 or arm64, one or the other): without it, rebuilding the image after a total outage
+  needs to download the npm and Go dependencies again, so it needs internet. Including it allows a genuinely
+  100% offline restart, at the cost of a heavier archive (several hundred MB).
+
+```sh
+# From the cloned repository's folder, with the map running on this machine (or another, via --conteneur):
+./exporter-sauvegarde-complete.sh --avec-image-docker --sortie /mnt/usb-key/
+
+# --help lists every option (--donnees, --conteneur, --ref, --sans-relief…)
+```
+
+It **never** picks up the database, accounts or settings (equipes.json, reglages.json, secrets…): that is the
+job of the "Full backup" already built into the map (*Management › Backup*, administrator), which in turn
+assumes internet stays available afterwards to re-download the relief and rebuild the image. The two backups
+complement each other: keep both archives side by side on the same USB key or external drive, **away from the
+server** (not only on the machine hosting the map), and replace the survival archive whenever the project or
+the downloaded relief changes significantly.
+
+### Reinstalling without internet
+
+Full procedure in the archive's `LISEZ-MOI.txt` (and in the source code it contains, `wiki/` folder): unpack
+the code, load the Docker image if one was included (`docker load`), start the stack once to create the data
+volume, copy `relief-et-fonds/` into it (`docker cp`), then open the map — the setup wizard creates the
+administrator account, and the separately kept "Full backup" can be offered to it to recover accounts and
+settings.
+
+### Accepted limitation: rebuilding the image without ever reaching internet
+
+Without `--avec-image-docker`, rebuilding the image after a total outage (`docker compose build`) needs to
+download dependencies (the npm registry, Go modules): so that path is not a 100% offline restart. This is a
+deliberate choice, not an oversight: shipping a full copy of `node_modules` and the Go module cache in every
+survival archive would make it far heavier for limited real gain (the `--avec-image-docker` option already
+covers that case for whoever judges it necessary, without forcing it on everyone). Likewise, Docker itself
+still needs to already be installed on the rescue machine: its own installer needs internet.
+
+### Path considered, not built: spreading this knowledge over the mesh itself
+
+As an absolute last resort — if internet *and* GitHub *and* the rescue USB key were all missing, but the radio
+network still held together — the idea of a tiny web server embedded on a node (a MeshCore companion or a
+Meshtastic module with enough room to run a little code), serving at least this written procedure on request,
+was considered. It is not built in this version:
+- a typical LoRa node (an ESP32 or nRF52 microcontroller, a few hundred KB of free flash) has neither the memory
+  nor the throughput (LoRa: on the order of kbit/s, 10% duty cycle on the 869.4–869.65 MHz sub-band) to serve an
+  archive of several tens of MB — only a very short text could realistically be sent, and even then split
+  across many packets;
+- the node carrying that service would itself become one more point of failure to maintain (firmware kept up
+  to date, power, physical access), when the whole point is to depend on no more fragile equipment than
+  necessary;
+- one line on the printable emergency sheet (see above) — "if there is a total outage, look for the survival
+  archive on the USB key at [agreed name/place]" — covers the same need far more reliably, with no extra code
+  to maintain or to get right under crisis conditions.
+
+Documenting this limitation clearly beats shipping a fragile mechanism that would fail on exactly the day it
+was needed.
+
 ## Audit carried out (December 2026)
 
 Checked across `carte-live/public/` (every HTML, CSS and JavaScript file the browser loads): no call to a font

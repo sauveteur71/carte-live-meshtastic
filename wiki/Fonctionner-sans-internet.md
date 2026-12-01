@@ -65,6 +65,76 @@ courante) permet de l'enregistrer en PDF ou de l'imprimer directement. L'adminis
 fonction (réglage « fiche-papier », comme les autres fonctions optionnelles de la carte) s'il ne souhaite pas la
 proposer.
 
+## Sauvegarde de survie du projet lui-même (coupure totale, GitHub injoignable)
+
+Tout ce qui précède suppose que la carte tourne déjà et qu'internet manque seulement **autour** d'elle. Mais si
+GitHub lui-même disparaissait (coupure durable, service fermé…), il faudrait pouvoir réinstaller la carte à
+partir de rien, sans dépendre d'aucun service en ligne. C'est le rôle du script
+`exporter-sauvegarde-complete.sh`, à la racine du dépôt.
+
+### Ce qu'il fait
+
+En une seule commande, il réunit dans une archive `.tar.gz` :
+- le **code source** du projet, à son état courant (`git archive`, hors ligne, aucun accès à GitHub nécessaire) ;
+- le **relief et le fond de carte hors ligne déjà téléchargés** (voir plus haut), lus dans le dossier de données
+  (`--donnees DOSSIER`) ou directement dans le conteneur Docker en service (`docker cp`, sans arrêter la carte) ;
+- un fichier `LISEZ-MOI.txt` avec la procédure de réinstallation complète, pas à pas, sans internet ;
+- en option (`--avec-image-docker`), l'**image Docker** déjà construite, pour l'architecture de la machine qui
+  lance le script (amd64 ou arm64, une seule des deux) : sans elle, reconstruire l'image après une coupure
+  totale demande de télécharger à nouveau les dépendances npm et Go, donc un accès internet. L'inclure permet
+  une remise en route réellement 100 % hors ligne, au prix d'une archive plus lourde (plusieurs centaines de Mo).
+
+```sh
+# Depuis le dossier du dépôt cloné, carte en service sur cette machine (ou une autre, via --conteneur) :
+./exporter-sauvegarde-complete.sh --avec-image-docker --sortie /mnt/cle-usb/
+
+# --help pour la liste complète des options (--donnees, --conteneur, --ref, --sans-relief…)
+```
+
+Il ne reprend **jamais** la base, les comptes ni les réglages (equipes.json, reglages.json, secrets…) : c'est le
+rôle de la « Sauvegarde complète » déjà intégrée à la carte (*Gestion › Sauvegarde*, administrateur), qui
+suppose elle qu'internet reste disponible ensuite pour retélécharger le relief et reconstruire l'image. Les deux
+sauvegardes se complètent : gardez les deux archives côte à côte sur la même clé USB ou le même disque externe,
+**loin du serveur** (pas uniquement sur la machine qui héberge la carte), et remplacez l'archive de survie à
+chaque mise à jour notable du projet ou du relief téléchargé.
+
+### Réinstallation sans internet
+
+Procédure complète dans le `LISEZ-MOI.txt` de l'archive (et dans le code source qu'elle contient, dossier
+`wiki/`) : décompresser le code, charger l'image Docker si elle a été incluse (`docker load`), démarrer une
+première fois pour créer le volume de données, y copier `relief-et-fonds/` (`docker cp`), puis ouvrir la carte
+— l'assistant d'installation crée le compte administrateur, et la « Sauvegarde complète » gardée à part peut lui
+être proposée pour retrouver comptes et réglages.
+
+### Limite assumée : reconstruire l'image sans jamais avoir accès à internet
+
+Sans `--avec-image-docker`, reconstruire l'image après une coupure totale (`docker compose build`) demande de
+télécharger les dépendances (registre npm, modules Go) : ce n'est donc pas une remise en route 100 % hors ligne.
+C'est un choix délibéré plutôt qu'un oubli : vendre une copie complète de `node_modules` et du cache des modules
+Go dans chaque archive de survie l'alourdirait énormément pour un gain réel limité (l'option
+`--avec-image-docker` couvre déjà ce cas, pour qui la juge nécessaire, sans l'imposer à tout le monde). De même,
+Docker lui-même doit déjà être installé sur la machine de secours : son propre installeur a besoin d'internet.
+
+### Piste non retenue pour l'instant : diffuser cette connaissance par le mesh lui-même
+
+En tout dernier recours — si même internet *et* GitHub *et* la clé USB de secours manquaient, mais que le réseau
+radio tenait encore —, l'idée d'un petit serveur web minimal embarqué sur un nœud (companion MeshCore ou module
+Meshtastic avec de quoi tourner un peu de code), qui diffuserait au moins ce mode d'emploi texte sur demande, a
+été envisagée. Elle n'est pas implémentée dans cette version :
+- un nœud LoRa typique (micro-contrôleur ESP32 ou nRF52, quelques centaines de ko de flash libres) n'a ni la
+  mémoire ni le débit (LoRa : de l'ordre du kbit/s, duty cycle 10 % sur la sous-bande 869,4–869,65 MHz) pour
+  servir une archive de plusieurs dizaines de Mo — seul un texte très court serait envisageable, et encore en le
+  fragmentant sur de nombreux paquets ;
+- le nœud qui porterait ce service deviendrait lui-même un point de défaillance à entretenir (firmware à jour,
+  alimentation, accès physique) alors que le but est justement de ne dépendre d'aucun équipement fragile de
+  plus ;
+- une simple ligne dans la fiche papier de secours (voir plus haut) — « en cas de coupure totale, cherchez
+  l'archive de survie sur la clé USB de [nom/lieu convenu] » — couvre le même besoin de façon bien plus fiable,
+  sans aucun code supplémentaire à maintenir ni à faire fonctionner correctement en situation de crise.
+
+Mieux vaut documenter clairement cette limite que de livrer un mécanisme fragile qui échouerait justement le
+jour où il servirait.
+
 ## Audit réalisé (décembre 2026)
 
 Vérifié dans `carte-live/public/` (toutes les pages HTML, CSS et JavaScript chargés par le navigateur) : aucun
