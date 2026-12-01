@@ -54,3 +54,25 @@ Télémétrie : toutes les 30 min
 ## Firmware
 - Nouvelle version signalée ; **mise à jour par le Wi-Fi** des ESP32 (2.7.18 et plus) joignables en IP.
 - **🆕 Firmware 2.8** : nœuds renumérotés repérés par leur clé publique (fusion de l'historique), clés en double (configurations clonées), position et télémétrie coupées par défaut sur les canaux publics, 2.8.0 retirée. Meshtastic conseille de rester en 2.7 sur les relais tant que la 2.8 est en alpha.
+
+## Provisionner un module
+**Programmer › 🧰 Provisionner un module** (administrateur) : préparer un module **Meshtastic neuf**, à distribuer ou pour vous-même, sans avoir besoin de connaître Meshtastic.
+
+1. Branchez le module en **USB sur l'ordinateur qui fait tourner la carte** (pas un PC distant : voir la limite ci-dessous).
+2. Choisissez son port dans la liste.
+3. Cliquez sur **Programmer ce module**. La carte enchaîne seule :
+   - **Détection** du module et de sa version de firmware actuelle ;
+   - **Mise à jour du firmware**, si une version plus récente est publiée : le flasheur officiel intégré (menu Outils) s'ouvre dans un autre onglet — le navigateur ne peut parler qu'à un seul programme à la fois par USB, la page l'explique plutôt que de le cacher. Une fois le module reflashé, débranchez-le, rebranchez-le, et revenez sur cette page (bouton **↻ Revérifier le firmware**) ;
+   - **Modèle de réglages** : choisissez-en un dans la liste (📋 Modèles), **« Client fixe »** est proposé par défaut ;
+   - **Réglages de base du réseau**, ajoutés automatiquement quel que soit le modèle : région, preset et canal principal (les mêmes valeurs que `CANAUX` / `RESEAU_PRESET` dans le `.env` de la carte), avec la position **non publiée** sur ce canal (comme pour les canaux d'équipe) ;
+   - **Envoi en une seule transaction, puis relecture pour contrôle**, exactement comme pour un nœud distant (même fonction `administration.modifier`) — le résumé « ce qui a été envoyé » s'affiche à la fin.
+4. Un message clair indique le résultat : *« Module prêt : preset LongFast, canal « XYZ », région EU_868. Il peut être débranché et distribué. »*, ou l'échec avec sa cause (module débranché, écriture refusée…).
+
+### Pourquoi c'est rapide et sans clé d'administration
+Le module branché en USB sur la machine de la carte devient, le temps du provisionnement, son **module local** (même mécanisme que *Connecter un module › 🖥️ USB du serveur*). Sa programmation passe donc par le **même chemin de code** que celle d'un nœud distant par LoRa (`administration.lire` / `administration.modifier`), simplement plus rapide : accès physique direct, un seul essai au lieu de trois, pas de clé d'administration radio à poser au préalable. Le module principal d'avant la carte (s'il y en avait un) est **reconnecté automatiquement** une fois le provisionnement terminé (bouton « Débrancher » ou à la fin de l'opération).
+
+### Limites de cette première version
+- **Uniquement Meshtastic**, pas MeshCore (utilisez *Connecter un module* pour un companion MeshCore).
+- **Uniquement le PC qui héberge la carte** : un module branché sur un autre ordinateur (agent Gaulix) n'est pas pris en charge par cet écran pour l'instant.
+- **Un module à la fois.**
+- Si le module habituel de la carte (relais permanent) était branché sur ce même port, il est **temporairement remplacé** : le réseau n'est plus surveillé le temps du provisionnement, puis tout reprend comme avant.

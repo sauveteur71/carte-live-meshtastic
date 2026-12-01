@@ -4,6 +4,14 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.52.0
+
+### 🧰 Provisionner un module : un seul bouton pour préparer un module neuf à distribuer
+- **Nouvel écran, Programmer › 🧰 Provisionner un module** (administrateur) : branchez un module Meshtastic neuf en USB sur l'ordinateur qui fait tourner la carte, choisissez son port, cliquez sur **Programmer ce module**. La carte enchaîne elle-même : détection du module et de son firmware, proposition de mise à jour s'il est ancien (renvoi vers le flasheur déjà intégré), puis application d'un modèle de réglages (📋 Modèles, « Client fixe » par défaut) et des réglages de base du réseau (région, preset, canal principal), avec relecture de contrôle. Pensé pour un bénévole qui n'a pas besoin de comprendre Meshtastic.
+- Le module branché devient, le temps du provisionnement, le module local de la carte (même mécanisme que « 🖥️ USB du serveur ») : sa programmation passe par le même chemin que celle d'un nœud distant par LoRa, en plus rapide et sans clé d'administration à poser (accès physique direct). Le module principal d'avant est reconnecté automatiquement une fois terminé.
+- Mise à jour de firmware : toujours par le flasheur web intégré (un module neuf n'a pas encore de Wi-Fi configuré, la mise à jour par Wi-Fi ne s'applique donc pas) ; l'écran l'explique et ramène sur cette page une fois le module reflashé et rebranché.
+- Voir le wiki, page *Programmation à distance*, section « Provisionner un module ».
+
 ## 2.51.0
 
 ### 🏷️ Retrait du nom « Gaulix » (suite) : cookie de session et clés techniques du navigateur

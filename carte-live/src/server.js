@@ -1455,20 +1455,23 @@ app.post('/api/noeuds/:num/a-faire', (req, res) => {
   } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 
+// Module actuellement connecté comme module local de la carte (principal, USB ou Wi-Fi) : identité et firmware.
+// Partagé par « Firmware des modules Wi-Fi » et par le provisionnement rapide (ci-dessous), qui connecte lui
+// aussi son module comme module local le temps de la programmation.
+function infoModuleLocal() {
+  const i = sourceRadio ? sourceRadio.infos() : {}, et = sourceRadio ? sourceRadio.etat() : {};
+  if (!i.noeudLocal) return null;
+  const n = stockage.q.noeud.get(i.noeudLocal >>> 0) || {};
+  const l = administration.detailLecture(i.noeudLocal) || {};
+  const m = l.materiel || {};
+  return { num: i.noeudLocal >>> 0, nom: n.nom_long || n.nom_court || null, connecte: !!i.connecte, hote: et.hote || null,
+    ip: !!(et.hote && /\./.test(et.hote)), firmware: m.firmwareVersion || n.firmware || null, materiel: m.hwModel || n.materiel || null, wifi: m.hasWifi ?? null };
+}
 // Firmware : dernières versions publiées et version du module connecté (mise à jour par Wi-Fi)
 app.get('/api/admin-noeuds/firmware', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
-  const i = sourceRadio ? sourceRadio.infos() : {}, et = sourceRadio ? sourceRadio.etat() : {};
   const ref = (maintenance.firmwares().reference) || {};
-  let module = null;
-  if (i.noeudLocal) {
-    const n = stockage.q.noeud.get(i.noeudLocal >>> 0) || {};
-    const l = administration.detailLecture(i.noeudLocal) || {};
-    const m = l.materiel || {};
-    module = { num: i.noeudLocal >>> 0, nom: n.nom_long || n.nom_court || null, connecte: !!i.connecte, hote: et.hote || null,
-      ip: !!(et.hote && /\./.test(et.hote)), firmware: m.firmwareVersion || n.firmware || null, materiel: m.hwModel || n.materiel || null, wifi: m.hasWifi ?? null };
-  }
-  res.set('Cache-Control', 'no-store').json({ module, stable: ref.stable || null, test: ref.test || null });
+  res.set('Cache-Control', 'no-store').json({ module: infoModuleLocal(), stable: ref.stable || null, test: ref.test || null });
 });
 
 // Mise à jour par Wi-Fi de n'importe quel module joignable en IP depuis le serveur (modules enregistrés ou adresse saisie)
@@ -1615,6 +1618,84 @@ app.post('/api/admin-noeuds/modeles/:id/appliquer', (req, res) => {
     res.json({ taches, favoris });
   } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
+
+// ---- Provisionnement rapide d'un module neuf (onglet « Provisionner un module ») -------------------------------
+// Pensé pour un bénévole non technique : un seul bouton « Programmer ce module ». Le module branché en USB sur
+// la machine de la carte devient son module local (même mécanisme que « 🖥️ USB du serveur », plus haut dans ce
+// fichier) : son administration passe alors par le même chemin que celle d'un nœud distant par LoRa
+// (administration.lire / administration.modifier), juste plus rapide et sans clé d'administration radio à poser
+// (accès physique direct, dest === noeudLocal — voir le commentaire « local » dans src/administration.js).
+// Mise à jour de firmware : pas d'OTA ici (il exige une adresse IP Wi-Fi, qu'un module neuf n'a pas encore) : on
+// renvoie vers le flasheur web déjà intégré (menu Outils). WebSerial n'acceptant qu'un seul programme à la fois
+// dans le navigateur, l'interface l'explique et ramène l'utilisateur ici une fois le module reflashé et rebranché.
+const provisionnement = require('./provisionnement');
+const REGION_BASE = 'EU_868'; // fixe : cette édition ne sert que la France
+let provisionnementPrecedent = null; // module principal d'avant (hôte/port) : reconnecté une fois terminé
+
+app.get('/api/provisionner/etat', (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  const ref = maintenance.firmwares().reference || {};
+  const module = infoModuleLocal();
+  const utilises = new Set([sourceRadio.modules().actif && sourceRadio.modules().actif.hote, (companion.etat().cible || {}).chemin, ...ecoutes.liste().meshtastic.map((x) => x.hote), ...ecoutes.liste().meshcore.map((x) => x.cible && x.cible.chemin)].filter(Boolean));
+  const canal = config.canaux[0] || { nom: 'LongFast', cle: 'AQ==' };
+  res.set('Cache-Control', 'no-store').json({
+    ports: serie.listerPorts().map((p) => ({ chemin: p, utilise: utilises.has(p) })),
+    module, stable: ref.stable || null, test: ref.test || null,
+    besoinMaj: module ? provisionnement.miseAJourNecessaire(module.firmware, ref.stable && ref.stable.tag) : null,
+    enCours: !!provisionnementPrecedent,
+    modeles: obtenirModeles().liste().map((m) => ({ id: m.id, nom: m.nom, description: m.description })),
+    reseau: { preset: presetDuReseau(), canal, region: REGION_BASE },
+  });
+});
+app.post('/api/provisionner/connecter', async (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  const chemin = String((req.body || {}).chemin || '').trim();
+  if (!serie.cheminValide(chemin)) return res.status(400).json({ erreur: 'Port série invalide (ex. /dev/ttyACM0)' });
+  // Module principal d'avant, mémorisé une seule fois (pas écrasé par un provisionnement déjà en cours)
+  const actif = sourceRadio.modules().actif;
+  if (!provisionnementPrecedent && actif && !(actif.hote === chemin && actif.port === 0)) provisionnementPrecedent = { ...actif };
+  if (sourceRadio.modules().actif && sourceRadio.modules().actif.hote === chemin) sourceRadio.deconnecter(0);
+  if ((companion.etat().cible || {}).chemin === chemin) companion.deconnecter();
+  if (ecoutes.estRadio(chemin, 0)) ecoutes.retirerRadio(chemin, 0);
+  if (ecoutes.estCompanion({ type: 'serie', chemin })) ecoutes.retirerCompanion(chemin);
+  await new Promise((ok) => setTimeout(ok, 800));
+  let protocole;
+  try { protocole = await serie.sonder(chemin); } catch (e) { return res.status(400).json({ erreur: e.message }); }
+  if (protocole === 'meshcore') return res.status(400).json({ erreur: 'Ce module répond en MeshCore : la programmation rapide ne gère que Meshtastic pour le moment. Utilisez Outils › Connecter un module.' });
+  if (!protocole) return res.status(404).json({ erreur: `Aucune réponse sur ${chemin} : vérifiez que c’est bien un module Meshtastic et qu’aucun autre programme n’utilise le port.` });
+  sourceRadio.ajouterModule(chemin, 0, 'Module à provisionner');
+  sourceRadio.connecterA(chemin, 0);
+  journal(`provisionnement : module connecté sur ${chemin}`);
+  res.json({ ok: true, texte: 'Module détecté : connexion en cours…' });
+});
+app.post('/api/provisionner/verifier-firmware', (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  const u = utilisateur(req), i = sourceRadio.infos();
+  if (!i.connecte || !i.noeudLocal) return res.status(400).json({ erreur: 'Aucun module connecté : branchez-le d’abord.' });
+  try { res.json(administration.lancer('lire', [i.noeudLocal], { sections: ['materiel'] }, u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.post('/api/provisionner/lancer', (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  const u = utilisateur(req), i = sourceRadio.infos();
+  if (!i.connecte || !i.noeudLocal) return res.status(400).json({ erreur: 'Aucun module connecté : branchez-le d’abord.' });
+  const modeleId = String((req.body || {}).modele || 'client-fixe');
+  try {
+    const canal = config.canaux[0] || { nom: 'LongFast', cle: 'AQ==' };
+    const params = provisionnement.construireParams(obtenirModeles(), modeleId, { region: REGION_BASE, preset: presetDuReseau(), canal });
+    res.json(administration.lancer('modifier', [i.noeudLocal], params, u.identifiant));
+  } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+// Reconnecte le module principal d'avant (s'il y en avait un) : à appeler une fois le module provisionné débranché,
+// ou pour annuler. Idempotent : sans provisionnement en cours, ne fait rien.
+app.post('/api/provisionner/terminer', (req, res) => {
+  if (!exigerAdmin(req, res)) return;
+  if (!provisionnementPrecedent) return res.json({ ok: true, restaure: false });
+  const p = provisionnementPrecedent; provisionnementPrecedent = null;
+  sourceRadio.connecterA(p.hote, p.port);
+  journal(`provisionnement terminé : module principal d’avant reconnecté (${p.hote})`);
+  res.json({ ok: true, restaure: true });
+});
+
 // Export YAML (format `meshtastic --export-config`) de la dernière lecture d'un nœud
 app.get('/api/admin-noeuds/lecture/:num/yaml', async (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });

@@ -54,3 +54,25 @@ Telemetry: every 30 min
 ## Firmware
 - New version flagged; **Wi-Fi update** of ESP32 nodes (2.7.18 and later) reachable by IP.
 - **🆕 Firmware 2.8**: renumbered nodes spotted by their public key (history merge), duplicate keys (cloned configurations), position and telemetry off by default on public channels, 2.8.0 withdrawn. Meshtastic advises staying on 2.7 on relays while 2.8 is in alpha.
+
+## Provisioning a node
+**Program › 🧰 Provision a node** (administrator): prepare a **brand new Meshtastic node**, to hand out or for yourself, with no need to know Meshtastic.
+
+1. Plug the node in by **USB on the computer running the map** (not a remote PC: see the limit below).
+2. Choose its port from the list.
+3. Click **Program this node**. The map then does everything on its own:
+   - **Detects** the node and its current firmware version;
+   - **Updates the firmware**, if a newer version is published: the built-in official flasher (Tools menu) opens in another tab — a browser can only talk to one program at a time over USB, and the page says so instead of hiding it. Once the node is reflashed, unplug it, plug it back in, and return to this page (**↻ Recheck firmware** button);
+   - **Settings template**: pick one from the list (📋 Templates), **"Fixed client"** is preselected;
+   - **Base network settings**, added automatically whatever template is chosen: region, preset and primary channel (the same values as `CANAUX` / `RESEAU_PRESET` in the map's `.env`), with position **not published** on that channel (like team channels);
+   - **Sent in a single transaction, then read back to check**, exactly like a remote node (same `administration.modifier` function) — the "what was sent" summary is shown at the end.
+4. A clear message states the result: *"Node ready: preset LongFast, channel "XYZ", region EU_868. It can be unplugged and handed out."*, or the failure with its cause (node unplugged, write refused…).
+
+### Why it's fast and needs no admin key
+A node plugged in by USB on the map's own machine becomes, for the duration of the provisioning, its **local node** (same mechanism as *Connect a node › 🖥️ Server USB*). Programming it therefore goes through the **same code path** as a remote node over LoRa (`administration.lire` / `administration.modifier`), just faster: direct physical access, a single attempt instead of three, no radio admin key to set beforehand. The map's previous main node (if there was one) is **reconnected automatically** once the provisioning is finished (the "Unplug" button, or at the end of the operation).
+
+### Limits of this first version
+- **Meshtastic only**, not MeshCore (use *Connect a node* for a MeshCore companion).
+- **Only the PC running the map**: a node plugged into another computer (Gaulix agent) is not handled by this screen yet.
+- **One node at a time.**
+- If the map's usual node (a permanent relay) was plugged into that same port, it is **temporarily replaced**: the network is not monitored during the provisioning, then everything resumes as before.

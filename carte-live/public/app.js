@@ -1981,6 +1981,7 @@ const CATALOGUE_REGLAGES = [
   ['Modèles de réglages', 'Programmer', 'modèle yaml export import', 'gestion', () => ouvrirOutilProgrammer('voir-modeles')],
   ['Contrôle du trafic', 'Programmer', 'bavard trafic mqtt réinjecté', 'gestion', () => ouvrirOutilProgrammer('voir-trafic')],
   ['Firmware par le Wi-Fi', 'Programmer', 'firmware mise à jour ota wifi version', 'gestion', () => ouvrirOutilProgrammer('voir-fw')],
+  ['Provisionner un module', 'Programmer', 'provisionner neuf usb module programmation rapide client bénévole', 'admin', () => ouvrirOutilProgrammer('voir-provisionner')],
   // Couverture
   ['Plan de couverture du département', 'Couverture', 'plan sites relais objectif', 'membre', () => { ouvrirOnglet('sites'); attendreEl('#plan-objectif').then(surligner); }],
   ['Hauteur d’antenne des sites (zone dessinée)', 'Couverture', 'antenne hauteur mât sol', 'membre', () => { ouvrirOnglet('sites'); attendreEl('#plan-hs').then(surligner); }],
@@ -5726,6 +5727,104 @@ async function ficheFirmware() {
   };
 }
 
+// ---- Provisionnement rapide d'un module neuf : un module Meshtastic branché en USB sur la machine de la carte,
+// un bouton « Programmer ce module ». Pensé pour un bénévole non technique : détection, mise à jour de firmware
+// si besoin (renvoi vers le flasheur intégré), puis modèle de réglages + réglages de base du réseau, avec
+// vérification. Voir wiki « Programmation à distance » section « Provisionner un module ».
+let provEtat = null, provSuivi = null, provIgnorerMaj = false;
+async function ficheProvisionner() {
+  $('#fiche').hidden = false; etat.selection = null;
+  clearInterval(provSuivi); provIgnorerMaj = false;
+  const z = $('#fiche-contenu');
+  z.innerHTML = '<h2>🧰 Provisionner un module</h2><div class="vide">Chargement…</div>';
+  await chargerEtatProvisionner();
+}
+async function chargerEtatProvisionner() {
+  try { provEtat = await api('/api/provisionner/etat'); } catch (e) { $('#fiche-contenu').innerHTML = `<h2>🧰 Provisionner un module</h2><div class="vide">${esc(e.message)}</div>`; return; }
+  rendreProvisionner();
+  // Tant qu'aucun module n'est encore connecté (port choisi, en cours de poignée de main), on réinterroge
+  // l'état toutes les 1,5 s : la connexion série prend quelques secondes.
+  if (provEtat.module && !provEtat.module.connecte) setTimeout(() => { if ($('#fiche-contenu').dataset.prov === '1') chargerEtatProvisionner(); }, 1500);
+}
+function rendreProvisionner() {
+  const z = $('#fiche-contenu'), r = provEtat, m = r.module;
+  z.dataset.prov = '1';
+  const etapeModele = m && m.connecte && (!r.besoinMaj || provIgnorerMaj);
+  z.innerHTML = `<h2>🧰 Provisionner un module</h2>
+    <p class="note">Branchez un module Meshtastic <b>neuf, ou à reconfigurer</b>, en USB sur l’ordinateur qui fait tourner la carte. Choisissez son port puis cliquez sur <b>Programmer ce module</b> : la carte détecte le module, propose une mise à jour de firmware si nécessaire, applique un modèle de réglages et les réglages de base du réseau, puis relit la configuration pour vérifier.</p>
+    ${r.enCours ? '<div class="alerte info-lecture">Le module branché a pris la place du module habituel de la carte le temps du provisionnement. Il sera reconnecté automatiquement (bouton « Débrancher » ci-dessous, ou à la fin).</div>' : ''}
+    ${!m || !m.connecte ? `
+      <h3>1. Choisir le port</h3>
+      ${r.ports.length ? `<div class="actions-gestion">${r.ports.map((p) => `<button class="mini${m ? ' attente' : ' principal'}" data-port="${esc(p.chemin)}" ${p.utilise ? 'title="Déjà relié à la carte pour autre chose : sera libéré avant de sonder ce port"' : ''}>🔌 ${esc(p.chemin)}${p.utilise ? ' (déjà utilisé)' : ''}</button>`).join('')}</div>`
+        : '<div class="vide">Aucun port série vu sur cette machine. Branchez le module, patientez quelques secondes, puis rouvrez cette page (bouton 🔄 Programmer un module).</div>'}
+      ${m ? '<p class="note"><span class="sablier"></span> Connexion en cours, et détection du module…</p>' : ''}
+      <p class="erreur" id="prov-retour"></p>`
+      : `
+      <h3>Module détecté</h3>
+      <div class="grille"><div class="mesure"><span>Identifiant</span><b>${esc(nomNoeud(m.num))}</b></div><div class="mesure"><span>Firmware</span><b>${esc(m.firmware || '?')}</b></div><div class="mesure"><span>Matériel</span><b>${esc(m.materiel || '?')}</b></div></div>
+      ${r.besoinMaj && !provIgnorerMaj ? `
+        <div class="alerte attention">⬆️ Une mise à jour de firmware est disponible (installé <b>${esc(m.firmware || '?')}</b>, dernière stable <b>${esc((r.stable || {}).tag || '?')}</b>). Mettez-le à jour <b>avant</b> de programmer les réglages.</div>
+        <p class="note">Le flasheur s’ouvre dans un autre onglet : le navigateur ne peut parler qu’à un seul programme à la fois par USB. Une fois le module reflashé, débranchez-le puis rebranchez-le, et revenez sur cet onglet.</p>
+        <div class="actions-prop"><button class="mini principal" id="prov-vers-flasheur">Ouvrir le flasheur…</button><button class="mini" id="prov-reverifier">↻ Revérifier le firmware</button><button class="mini" id="prov-ignorer-maj">Ignorer, programmer quand même</button></div>`
+        : r.besoinMaj == null ? '<p class="note">Version du firmware non vérifiée pour l’instant (liste des versions Meshtastic indisponible). Vous pouvez programmer quand même.</p>' : '<p class="note">✔ Firmware à jour.</p>'}
+      ${etapeModele ? `
+      <h3>2. Modèle de réglages</h3>
+      <form id="f-prov" class="parametres compact">
+        <label>Modèle à appliquer <select name="modele">${r.modeles.map((mo) => `<option value="${esc(mo.id)}" ${mo.id === 'client-fixe' ? 'selected' : ''} title="${esc(mo.description || '')}">${esc(mo.nom)}</option>`).join('')}</select></label>
+        <p class="note">Réglages de base appliqués en plus, quel que soit le modèle choisi : région <b>${esc(r.reseau.region)}</b>, preset <b>${esc(r.reseau.preset)}</b>, canal principal <b>${esc(r.reseau.canal.nom)}</b> (position non publiée sur ce canal).</p>
+        <button type="submit" class="principal">Programmer ce module</button>
+      </form>
+      <p class="erreur" id="prov-retour"></p>` : ''}
+      <div class="actions-prop"><button class="mini" id="prov-debrancher">🔌 Débrancher / choisir un autre module</button></div>`}
+  `;
+  z.querySelectorAll('[data-port]').forEach((b) => (b.onclick = async () => {
+    z.querySelectorAll('[data-port]').forEach((x) => (x.disabled = true));
+    try { const x = await postJson('/api/provisionner/connecter', { chemin: b.dataset.port }); provEtat.module = { connecte: false }; rendreProvisionner(); chargerEtatProvisionner(); } catch (e) { $('#prov-retour').textContent = e.message; z.querySelectorAll('[data-port]').forEach((x) => (x.disabled = false)); }
+  }));
+  const bf = $('#prov-vers-flasheur');
+  if (bf) bf.onclick = () => { const o = etat.config.outils || {}; window.open(o.flasher || `${location.protocol}//${location.hostname}:${location.protocol === 'https:' ? 10000 : 8097}/`, '_blank', 'noopener'); };
+  const brv = $('#prov-reverifier');
+  if (brv) brv.onclick = async () => { brv.disabled = true; brv.textContent = 'Vérification…'; try { await postJson('/api/provisionner/verifier-firmware', {}); await new Promise((ok) => setTimeout(ok, 4000)); await chargerEtatProvisionner(); } catch (e) { $('#prov-retour') && ($('#prov-retour').textContent = e.message); } };
+  const bi = $('#prov-ignorer-maj');
+  if (bi) bi.onclick = () => { provIgnorerMaj = true; rendreProvisionner(); };
+  const bd = $('#prov-debrancher');
+  if (bd) bd.onclick = async () => { bd.disabled = true; try { await postJson('/api/provisionner/terminer', {}); } catch { /* ignore */ } ficheProvisionner(); };
+  const f = $('#f-prov');
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('button[type="submit"]'); b.disabled = true; b.textContent = 'Lancement…';
+    try {
+      const t = await postJson('/api/provisionner/lancer', { modele: e.target.modele.value });
+      suivreProvisionnement(t.id);
+    } catch (err) { $('#prov-retour').textContent = err.message; b.disabled = false; b.textContent = 'Programmer ce module'; }
+  };
+}
+async function suivreProvisionnement(id) {
+  clearInterval(provSuivi);
+  const z = $('#fiche-contenu');
+  z.dataset.prov = '1';
+  const rendre = (t) => {
+    const n = t.noeuds[0] || {};
+    const fini = !!t.fin;
+    z.innerHTML = `<h2>🧰 Provisionner un module</h2>
+      ${!fini ? `<div class="alerte info-lecture"><span class="sablier"></span> ${esc(n.detail || 'en cours…')}</div>`
+        : n.statut === 'ok' ? `<div class="alerte info-lecture">✔ <b>Module prêt</b> : preset ${esc(provEtat.reseau.preset)}, canal « ${esc(provEtat.reseau.canal.nom)} », région ${esc(provEtat.reseau.region)}. Il peut être débranché et distribué.</div>`
+        : `<div class="alerte attention">✖ Échec : ${esc(n.detail || 'voir le journal ci-dessous')}</div>`}
+      ${rendreResumeTache(t)}
+      <ol class="etapes-modif">${(n.etapes || []).map((e) => `<li>${esc(e)}</li>`).join('')}</ol>
+      ${fini ? `<div class="actions-prop">${n.statut !== 'ok' ? '<button class="mini principal" id="prov-reessayer">↻ Réessayer</button>' : ''}<button class="mini principal" id="prov-termine">Terminé — débrancher ce module</button><button class="mini" id="prov-suivant">Programmer un autre module</button></div>` : ''}`;
+    if (fini) {
+      clearInterval(provSuivi);
+      const bt = $('#prov-termine'); if (bt) bt.onclick = async () => { bt.disabled = true; try { await postJson('/api/provisionner/terminer', {}); } catch { /* ignore */ } ouvrirOnglet('gestion'); };
+      const bs = $('#prov-suivant'); if (bs) bs.onclick = () => ficheProvisionner();
+      const br = $('#prov-reessayer'); if (br) br.onclick = () => rendreProvisionner();
+    }
+  };
+  const poll = async () => { try { rendre(await api('/api/admin-noeuds/taches/' + id)); } catch (e) { clearInterval(provSuivi); } };
+  await poll();
+  provSuivi = setInterval(() => { if ($('#fiche-contenu').dataset.prov === '1') poll(); else clearInterval(provSuivi); }, 3000);
+}
+
 // ---- Clés d'administration : relais par relais ------------------------------------------------------
 async function ficheCles() {
   $('#fiche').hidden = false;
@@ -5981,7 +6080,7 @@ async function rendreGestion() {
   z.innerHTML = `
     <div id="bandeau-fw">${nouveauFw ? `<div class="alerte info-lecture">⬆️ Firmware <b>${esc(fwv(fw.stable))}</b> disponible pour ${esc(fwm.nom || 'le module')} (actuel ${esc(fwm.firmware)}).${fwm.ip ? ' <button class="mini principal" id="fw-maj">Mettre à jour…</button>' : ' Module relié par agent : mise à jour en USB ou depuis son réseau local.'}</div>` : fwm && fw.test && fw.stable && fw.test.tag !== fw.stable.tag ? `<div class="note">Firmware du module : ${esc(fwm.firmware || '?')} (stable à jour) · version test ${esc(fwv(fw.test))} disponible.</div>` : ''}</div>
     ${!etat.admin ? `<div class="alerte">Compte gestionnaire : vous programmez les ${(etat.secteur || []).length} nœud(s) de votre secteur. Le module radio est géré par les administrateurs.</div>` : ''}
-    <div class="titre-programmer"><b>Nœuds Meshtastic</b><button class="mini" id="voir-cles" title="Quels modules peuvent programmer quel relais, et ce qu'il reste à faire sur place">🔑 Clés d’administration</button><button class="mini" id="voir-favoris" title="Favoris entre relais : sauts gratuits (firmware 2.7.11+)">⭐ Favoris relais</button>${etat.admin ? '<button class="mini" id="voir-equipes" title="Canal chiffré par équipe, posé ou retiré à distance sur les nœuds des intervenants">👥 Équipes</button>' : ''}<button class="mini" id="voir-modeles" title="Réglages types par usage, export et import YAML">📋 Modèles</button><button class="mini" id="voir-v28" title="Préparer le passage au firmware 2.8">🆕 Firmware 2.8</button><button class="mini" id="voir-trafic" title="Nœuds trop bavards et paquets réinjectés depuis MQTT">🚦 Contrôle du trafic</button>${etat.admin ? '<button class="mini" id="voir-fw" title="Version et mise à jour par le Wi-Fi des modules joignables en IP">⬆️ Firmware Wi-Fi</button>' : ''}${etat.config.meshcore ? '<button class="mini" id="vers-prog-mc">Répéteurs MeshCore →</button>' : ''}</div>
+    <div class="titre-programmer"><b>Nœuds Meshtastic</b><button class="mini" id="voir-cles" title="Quels modules peuvent programmer quel relais, et ce qu'il reste à faire sur place">🔑 Clés d’administration</button><button class="mini" id="voir-favoris" title="Favoris entre relais : sauts gratuits (firmware 2.7.11+)">⭐ Favoris relais</button>${etat.admin ? '<button class="mini" id="voir-equipes" title="Canal chiffré par équipe, posé ou retiré à distance sur les nœuds des intervenants">👥 Équipes</button>' : ''}<button class="mini" id="voir-modeles" title="Réglages types par usage, export et import YAML">📋 Modèles</button><button class="mini" id="voir-v28" title="Préparer le passage au firmware 2.8">🆕 Firmware 2.8</button><button class="mini" id="voir-trafic" title="Nœuds trop bavards et paquets réinjectés depuis MQTT">🚦 Contrôle du trafic</button>${etat.admin ? '<button class="mini" id="voir-fw" title="Version et mise à jour par le Wi-Fi des modules joignables en IP">⬆️ Firmware Wi-Fi</button>' : ''}${etat.admin ? '<button class="mini" id="voir-provisionner" title="Un module Meshtastic neuf en USB, un bouton : détection, firmware, modèle de réglages">🧰 Provisionner un module</button>' : ''}${etat.config.meshcore ? '<button class="mini" id="vers-prog-mc">Répéteurs MeshCore →</button>' : ''}</div>
     ${!i.connecte ? '<div class="alerte attention">Le module radio n’est pas connecté : connectez-le dans l’onglet Réseau, section Modules Wi-Fi.</div>' : ''}
     <details class="aide-cle"${i.clePublique ? '' : ' open'}>
       <summary>Autoriser le module à programmer vos nœuds</summary>
@@ -6023,6 +6122,7 @@ async function rendreGestion() {
   { const b = $('#voir-v28'); if (b) b.onclick = ficheV28; }
   { const b = $('#voir-trafic'); if (b) b.onclick = () => ficheTrafic(); }
   { const bw = $('#voir-fw'); if (bw) bw.onclick = ficheFirmware; }
+  { const bp = $('#voir-provisionner'); if (bp) bp.onclick = ficheProvisionner; }
   { const bf = $('#fw-maj'); if (bf) bf.onclick = ficheFirmware; }
   const vp = $('#vers-prog-mc');
   if (vp) vp.onclick = () => {
