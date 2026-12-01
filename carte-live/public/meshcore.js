@@ -35,9 +35,9 @@ const mc = {
   couche: null,
   coucheLiens: null,
   etat: null,
-  vue: (() => { try { return localStorage.getItem('gaulix_mc_vue') || 'noeuds'; } catch { return 'noeuds'; } })(),
+  vue: (() => { try { return localStorage.getItem('carte_live_mc_vue') || 'noeuds'; } catch { return 'noeuds'; } })(),
   filtresTypes: new Set(Object.keys(MC_TYPES)),
-  roles: (() => { try { return { ...Object.fromEntries(Object.keys(MC_ROLES).map((k) => [k, true])), ...JSON.parse(localStorage.getItem('gaulix_mc_roles') || '{}') }; } catch { return Object.fromEntries(Object.keys(MC_ROLES).map((k) => [k, true])); } })(),
+  roles: (() => { try { return { ...Object.fromEntries(Object.keys(MC_ROLES).map((k) => [k, true])), ...JSON.parse(localStorage.getItem('carte_live_mc_roles') || '{}') }; } catch { return Object.fromEntries(Object.keys(MC_ROLES).map((k) => [k, true])); } })(),
   couches: { rf: true, chemin: true, trace: true, voisinage: true },
   selection: null,
   nav: { etat: 'aucun', ws: null, port: null, lecteur: null, ecrivain: null, ble: null, type: null, erreur: null, role: 'principal' },
@@ -74,7 +74,7 @@ const MC_DIST_MAX_CHEMIN_KM = 60;
 const MC_LIENS_MAX = 500;
 
 // ---- Choix du réseau affiché : Meshtastic, MeshCore ou les deux ------------------------------------
-etat.vueReseau = (() => { try { return localStorage.getItem('gaulix_reseau') || 'les-deux'; } catch { return 'les-deux'; } })();
+etat.vueReseau = (() => { try { return localStorage.getItem('carte_live_reseau') || 'les-deux'; } catch { return 'les-deux'; } })();
 function appliquerVueReseau() {
   // Carte limitée à un seul réseau (CARTE_RESEAUX) : pas de choix
   const seul = etat.config && etat.config.reseaux && etat.config.reseaux !== 'les-deux' ? etat.config.reseaux : null;
@@ -85,7 +85,7 @@ function appliquerVueReseau() {
   document.querySelectorAll('.outils-mt').forEach((el) => (el.hidden = etat.vueReseau === 'meshcore'));
   if (!mc.actif) etat.vueReseau = 'meshtastic';
   setTimeout(() => { if (typeof majBadgesMessages === 'function') majBadgesMessages(); }, 0); // compteur Messages selon le réseau affiché
-  try { localStorage.setItem('gaulix_reseau', etat.vueReseau); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem('carte_live_reseau', etat.vueReseau); } catch { /* stockage indisponible */ }
   document.body.dataset.reseau = etat.vueReseau;
   document.querySelectorAll('.choix-reseau button').forEach((b) => b.classList.toggle('actif', b.dataset.reseau === etat.vueReseau));
   const ong = document.querySelector('.onglets button[data-onglet="meshcore"]');
@@ -252,11 +252,11 @@ function mcHtmlLegende() {
 function mcBrancherLegende(z) {
   z.querySelectorAll('[data-mc-role]').forEach((b) => (b.onclick = () => {
     mc.roles[b.dataset.mcRole] = !mc.roles[b.dataset.mcRole];
-    try { localStorage.setItem('gaulix_mc_roles', JSON.stringify(mc.roles)); } catch { /* idem */ }
+    try { localStorage.setItem('carte_live_mc_roles', JSON.stringify(mc.roles)); } catch { /* idem */ }
     mcDessinerNoeuds(); rendreLegende();
   }));
   const sf = z.querySelector('#mc-fenetre');
-  if (sf) sf.onchange = () => { try { localStorage.setItem('gaulix_mc_fenetre', sf.value); } catch { /* ignoré */ } mcChargerLiens().catch(() => {}); };
+  if (sf) sf.onchange = () => { try { localStorage.setItem('carte_live_mc_fenetre', sf.value); } catch { /* ignoré */ } mcChargerLiens().catch(() => {}); };
   z.querySelectorAll('[data-mc-couche]').forEach((b) => (b.onclick = () => { mc.couches[b.dataset.mcCouche] = !mc.couches[b.dataset.mcCouche]; mcDessinerLiens(); rendreLegende(); }));
 }
 
@@ -331,9 +331,9 @@ function mcRendreNoeuds() {
       <div id="mc-resume" class="note"></div><div id="mc-liste" class="liste"></div>`;
     $('#mc-recherche').oninput = mcRendreNoeuds;
     $('#mc-tri').onchange = mcRendreNoeuds;
-    $('#mc-par-type').onclick = () => { ecrireLs('gaulix_mc_par_type', !lireLs('gaulix_mc_par_type', true)); mcRendreNoeuds(); };
+    $('#mc-par-type').onclick = () => { ecrireLs('carte_live_mc_par_type', !lireLs('carte_live_mc_par_type', true)); mcRendreNoeuds(); };
     const g = $('#mc-groupe');
-    if (g) { try { g.value = localStorage.getItem('gaulix_mc_groupe') || ''; } catch { /* ignoré */ } g.onchange = () => { try { localStorage.setItem('gaulix_mc_groupe', g.value); } catch { /* ignoré */ } mcRendreNoeuds(); }; }
+    if (g) { try { g.value = localStorage.getItem('carte_live_mc_groupe') || ''; } catch { /* ignoré */ } g.onchange = () => { try { localStorage.setItem('carte_live_mc_groupe', g.value); } catch { /* ignoré */ } mcRendreNoeuds(); }; }
   }
   const f = $('#mc-recherche').value.trim().toLowerCase(), tri = $('#mc-tri').value;
   const groupe = $('#mc-groupe') ? $('#mc-groupe').value : '';
@@ -349,7 +349,7 @@ function mcRendreNoeuds() {
   liste.sort((a, b) => estFavori(b.cle) - estFavori(a.cle)); // favoris en tête (tri stable)
   const c = (r) => liste.filter((n) => n.role === r).length;
   $('#mc-resume').textContent = `${liste.length} nœud(s) : ${c('repeteur')} répéteur(s), ${c('salon')} room server(s), ${c('companion')} companion(s)${c('capteur') ? `, ${c('capteur')} capteur(s)` : ''}`;
-  const parType = lireLs('gaulix_mc_par_type', true);
+  const parType = lireLs('carte_live_mc_par_type', true);
   $('#mc-par-type').classList.toggle('actif', parType);
   const ligneNoeudMc = (n) => {
     const sauts = n.sautsMin == null ? '' : n.sautsMin === 0 ? 'direct · ' : `${n.sautsMin} saut${n.sautsMin > 1 ? 's' : ''} · `;
@@ -358,7 +358,7 @@ function mcRendreNoeuds() {
   const vide = '<div class="vide">Aucun nœud MeshCore pour l’instant : reliez un companion (onglet Companion) ou abonnez la carte à un flux MQTT MeshCore.</div>';
   if (!parType) { $('#mc-liste').innerHTML = liste.length ? liste.slice(0, 400).map(ligneNoeudMc).join('') : vide; return; }
   // Rangement par type : un groupe repliable par rôle, état (ouvert / replié) gardé dans ce navigateur
-  const replies = lireLs('gaulix_mc_replies', {});
+  const replies = lireLs('carte_live_mc_replies', {});
   const html = ['repeteur', 'salon', 'capteur', 'companion', 'inconnu'].map((r) => {
     const l = liste.filter((n) => (MC_ROLES[n.role] ? n.role : 'inconnu') === r);
     if (!l.length) return '';
@@ -366,7 +366,7 @@ function mcRendreNoeuds() {
     return `<details class="groupe-mc" data-role="${r}" ${replies[r] ? '' : 'open'}><summary><i class="role-mc ${r}" style="--mcc:${mcRole(r).hex}"></i><b>${esc(mcRole(r).nom)}</b> <span class="pastille">${l.length}</span> <small>${actifs} actif${actifs > 1 ? 's' : ''}</small></summary>${l.slice(0, 300).map(ligneNoeudMc).join('')}</details>`;
   }).join('');
   $('#mc-liste').innerHTML = html || vide;
-  $('#mc-liste').querySelectorAll('details.groupe-mc').forEach((d) => d.addEventListener('toggle', () => { const x = lireLs('gaulix_mc_replies', {}); x[d.dataset.role] = !d.open; ecrireLs('gaulix_mc_replies', x); }));
+  $('#mc-liste').querySelectorAll('details.groupe-mc').forEach((d) => d.addEventListener('toggle', () => { const x = lireLs('carte_live_mc_replies', {}); x[d.dataset.role] = !d.open; ecrireLs('carte_live_mc_replies', x); }));
 }
 
 // Analyseur de paquets : filtres par type, liste en direct
@@ -988,7 +988,7 @@ async function mcAligner(t, cle, zone) {
 // Panneau d'administration dans la fiche d'un répéteur / room server
 // Historique des commandes CLI (flèches ↑ ↓ et liste de suggestions), propre à ce navigateur.
 // Les commandes qui portent un mot de passe ne sont jamais gardées.
-const CLI_HISTO = 'gaulix_cli_historique';
+const CLI_HISTO = 'carte_live_cli_historique';
 function cliHisto() { try { const l = JSON.parse(localStorage.getItem(CLI_HISTO) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } }
 function cliMemoriser(c) {
   if (!c || /pass|pwd|mdp/i.test(c)) return;
@@ -1237,14 +1237,14 @@ function mcMajAlertes() {
   $('#resume-alertes-mc').textContent = resumeAlertes(a);
   // Capteurs hors seuil : notification du navigateur, une fois par alerte
   try {
-    const vues = JSON.parse(localStorage.getItem('gaulix_capteurs_notifies') || '{}');
+    const vues = JSON.parse(localStorage.getItem('carte_live_capteurs_notifies') || '{}');
     let change = false;
     for (const x of a.filter((y) => y.type === 'capteur')) {
       if (vues[x.cle] === x.depuis) continue;
       vues[x.cle] = x.depuis; change = true;
       if ('Notification' in window && Notification.permission === 'granted') { try { new Notification('Capteur hors seuil', { body: x.message, tag: x.cle }); } catch { /* ignoré */ } }
     }
-    if (change) localStorage.setItem('gaulix_capteurs_notifies', JSON.stringify(vues));
+    if (change) localStorage.setItem('carte_live_capteurs_notifies', JSON.stringify(vues));
   } catch { /* stockage indisponible */ }
   z.innerHTML = a.length ? a.map((x) => `<div class="alerte ${x.niveau}" data-mc-alerte="${x.noeud || ''}">${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small></div>`).join('') : '<div class="vide">Aucune alerte MeshCore.</div>';
   // Répéteurs et room servers de la zone
@@ -1297,7 +1297,7 @@ function mcAvertRadio(r) {
   if (!r || !a) return '';
   if (Math.abs(r.freq - a.freq) < 0.01 && r.bw === a.bw && r.sf === a.sf && r.cr === a.cr) return '';
   const sig = `${r.freq}|${r.bw}|${r.sf}|${r.cr}`;
-  if (lireLs('gaulix_mc_radio_ok', null) === sig) return '';
+  if (lireLs('carte_live_mc_radio_ok', null) === sig) return '';
   return ` · <b style="color:var(--attention)">réglage radio différent du réseau (${fmt(a.freq, 3)} MHz, BW ${fmt(a.bw, 1)}, SF${a.sf}, CR${a.cr})</b> <button class="mini" data-mc-radio-ok="${esc(sig)}" title="Ne plus afficher pour ce réglage, dans ce navigateur">✕</button>`;
 }
 // État des observatoires CoreScope : paquets reçus, gardés, écartés (plafond, zone), panne
@@ -1401,7 +1401,7 @@ function mcRendreCompanion() {
       setTimeout(mcChargerEtat, 800);
     } catch (err) { retour(err.message); }
   }));
-  z.querySelectorAll('[data-mc-radio-ok]').forEach((b) => (b.onclick = () => { ecrireLs('gaulix_mc_radio_ok', b.dataset.mcRadioOk); mcRendreCompanion.force = true; mcRendreCompanion(); }));
+  z.querySelectorAll('[data-mc-radio-ok]').forEach((b) => (b.onclick = () => { ecrireLs('carte_live_mc_radio_ok', b.dataset.mcRadioOk); mcRendreCompanion.force = true; mcRendreCompanion(); }));
   z.querySelectorAll('[data-mc-qr-canal]').forEach((b) => (b.onclick = () => mcOuvrirQr({ canal: b.dataset.mcQrCanal })));
   mcBrancherOutils(z);
   mcBrancherEcoutes(z, retour);
@@ -1884,7 +1884,7 @@ async function mcChargerNoeuds(complet) {
   mcMajAlertes();
 }
 // Durée d'affichage des liens MeshCore, distincte de celle de Meshtastic (le flux national accumule vite) : 1 h par défaut
-function mcFenetreHeures() { try { return Number(localStorage.getItem('gaulix_mc_fenetre')) || 1; } catch { return 1; } }
+function mcFenetreHeures() { try { return Number(localStorage.getItem('carte_live_mc_fenetre')) || 1; } catch { return 1; } }
 async function mcChargerLiens(complet) {
   const h = mcFenetreHeures();
   if (complet || !mc.heureLiens || mc.fenetreLiens !== h || Date.now() - mc.completLiens > 600000) {
@@ -1943,7 +1943,7 @@ function mcNoterMessageRecu(m) {
   const k = m.direct ? 'mcdirect' : 'mc:' + String(m.canal || '?').toLowerCase();
   const vu = !document.hidden && mc.vue === 'messages' && $('[data-vue="meshcore"]') && $('[data-vue="meshcore"]').classList.contains('actif') && mcFiltreVoit(k);
   if (typeof noterDernierRecu === 'function') noterDernierRecu(k);
-  if (!vu) { nonLus[k] = (nonLus[k] || 0) + 1; ecrireLs('gaulix_non_lus', nonLus); }
+  if (!vu) { nonLus[k] = (nonLus[k] || 0) + 1; ecrireLs('carte_live_non_lus', nonLus); }
   if (m.direct) { if (sons.direct) sonDirect(); afficherAlerteDirect(`✉️ Message direct MeshCore de ${m.nomDe || 'inconnu'}`, m.texte); }
   else if (sons.canaux[String(m.canal || '').toLowerCase()]) sonCanal(String(m.canal).toLowerCase());
   majBadgesMessages();
@@ -1971,7 +1971,7 @@ function mcMarquerLus() {
   if (typeof nonLus === 'undefined' || document.hidden) return;
   let ch = false;
   for (const k of Object.keys(nonLus)) if (k.startsWith('mc') && mcFiltreVoit(k)) { delete nonLus[k]; ch = true; }
-  if (ch) { ecrireLs('gaulix_non_lus', nonLus); majBadgesMessages(); }
+  if (ch) { ecrireLs('carte_live_non_lus', nonLus); majBadgesMessages(); }
 }
 
 function demarrerMeshcore() {
@@ -1995,7 +1995,7 @@ function demarrerMeshcore() {
   document.querySelectorAll('.sous-onglets-mc button').forEach((b) => (b.onclick = () => {
     mc.vue = b.dataset.mcVue;
     b.classList.remove('nouveau');
-    try { localStorage.setItem('gaulix_mc_vue', mc.vue); } catch { /* idem */ }
+    try { localStorage.setItem('carte_live_mc_vue', mc.vue); } catch { /* idem */ }
     if (mc.vue === 'companion') mcChargerEtat();
     $('#mc-contenu').innerHTML = '';
     mcRendrePanneau();

@@ -8,7 +8,7 @@
    S'il n'y a aucune place (tiroir du téléphone ouvert en grand, fiche ouverte…), il s'efface jusqu'à ce qu'elle revienne. */
 (function () {
   'use strict';
-  const CLE = 'gaulix_bandeau_monde_ferme';
+  const CLE = 'carte_live_bandeau_monde_ferme';
   const lireFerme = () => { try { return localStorage.getItem(CLE) === '1'; } catch { return false; } };
   const ecrireFerme = () => { try { localStorage.setItem(CLE, '1'); } catch { /* navigation privée : il reviendra */ } };
 

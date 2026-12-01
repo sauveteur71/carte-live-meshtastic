@@ -101,7 +101,14 @@ function lireCookie(req, nom) {
   const m = c.split(';').map((x) => x.trim()).find((x) => x.startsWith(nom + '='));
   return m ? decodeURIComponent(m.slice(nom.length + 1)) : null;
 }
-const utilisateur = (req) => comptes.lireJeton(lireCookie(req, 'gaulix_session'));
+// Cookie de session : nouveau nom « carte_live_session » depuis le renommage du projet (ex-« Gaulix »).
+// Un visiteur déjà connecté avant la mise à jour garde un cookie « gaulix_session » valable jusqu'à 30 jours
+// (DUREE_SESSION) : on continue à l'accepter en repli pour ne pas le déconnecter au prochain chargement de page,
+// mais toute nouvelle pose de cookie (connexion, renouvellement) écrit désormais le nouveau nom — voir
+// ouvrirSession(). À retirer (ne plus lire 'gaulix_session' ci-dessous) une fois DUREE_SESSION passée depuis la
+// mise à jour (2 × 30 jours par prudence, le temps qu'un visiteur resté inactif pendant toute la durée de son
+// ancien cookie revienne au moins une fois) : au-delà, plus aucun cookie « gaulix_session » valide ne peut exister.
+const utilisateur = (req) => comptes.lireJeton(lireCookie(req, 'carte_live_session') || lireCookie(req, 'gaulix_session'));
 const audit = creerAudit(stockage.db);
 const courriel = require('./courriel').creerCourriel({ config, journal });
 // Fréquentation (administrateurs) : compteurs par jour, sans adresse IP gardée ; pays par la base DB-IP sur place
@@ -130,7 +137,7 @@ const peutGererTous = (req, ids) => (ids || []).every((x) => peutGerer(req, x));
 function refuserSecteur(res) { res.status(403).json({ erreur: 'Ce nœud n’est pas dans votre secteur : demandez à un administrateur' }); return false; }
 function ouvrirSession(req, res, compte) {
   const securise = req.secure ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `gaulix_session=${encodeURIComponent(comptes.jeton(compte))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${comptes.DUREE_SESSION / 1000}${securise}`);
+  res.setHeader('Set-Cookie', `carte_live_session=${encodeURIComponent(comptes.jeton(compte))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${comptes.DUREE_SESSION / 1000}${securise}`);
 }
 // Adresse réelle du client (sans tenir compte des en-têtes de proxy, falsifiables)
 // Une requête passée par un proxy inversé (en-têtes X-Forwarded-For…) n'est jamais considérée comme locale :
@@ -2198,7 +2205,9 @@ app.post('/api/connexion', (req, res) => {
 
 app.post('/api/deconnexion', (req, res) => {
   { const u = utilisateur(req); if (u) audit.noter(nomCompte(u), req.ip, 'déconnexion', null, true); }
-  res.setHeader('Set-Cookie', 'gaulix_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+  // On efface les deux noms : un visiteur encore sur l'ancien cookie (voir utilisateur() ci-dessus) doit lui
+  // aussi être bien déconnecté.
+  res.setHeader('Set-Cookie', ['carte_live_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0', 'gaulix_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0']);
   res.json({ ok: true });
 });
 

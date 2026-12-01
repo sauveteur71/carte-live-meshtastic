@@ -28,7 +28,7 @@ window.alert = (t) => { try { annonce(String(t), /^\d+ |✔|envoy|enregistr|copi
 //   · un clic en dehors de la fenêtre la ferme, comme la croix ou la touche Échap.
 // Exclues : les confirmations (.dlg-confirmer, qui gèrent déjà le clic à côté) et la fenêtre d'installation
 // (pas de croix : elle doit être remplie).
-const CLE_FENETRES_LARGES = 'gaulix_fenetres_larges';
+const CLE_FENETRES_LARGES = 'carte_live_fenetres_larges';
 let fenetresLarges = lireLs(CLE_FENETRES_LARGES, false) === true;
 // Champs de saisie libre : une fenêtre où l'on a commencé à taper ne se ferme pas sur un clic maladroit.
 // Les cases à cocher et les listes ne comptent pas : dans cette carte, elles s'enregistrent au changement.
@@ -120,7 +120,7 @@ function appliquerNiveau(n, memoriser) {
   if (!NIVEAUX[n]) n = niveauParDefaut();
   ergo.niveau = n;
   document.body.dataset.niveau = n;
-  if (memoriser) ecrireLs('gaulix_niveau', n);
+  if (memoriser) ecrireLs('carte_live_niveau', n);
   // Titres de menu dont toutes les entrées sont masquées
   document.querySelectorAll('.menu-outils .titre-outils').forEach((t) => {
     let e = t.nextElementSibling, visible = false;
@@ -310,9 +310,9 @@ function installerPliTableau() {
   d.innerHTML = '<summary>📊 Tableau de bord du réseau</summary>';
   t.parentNode.insertBefore(d, t);
   d.appendChild(t);
-  const memo = lireLs('gaulix_pli_tableau', null);
+  const memo = lireLs('carte_live_pli_tableau', null);
   d.open = memo === null ? ergo.niveau !== 'simple' : !!memo;
-  d.addEventListener('toggle', () => ecrireLs('gaulix_pli_tableau', d.open));
+  d.addEventListener('toggle', () => ecrireLs('carte_live_pli_tableau', d.open));
 }
 
 // ---- Réglages : tout au même endroit -------------------------------------------------------------------------
@@ -367,7 +367,7 @@ function rendreHubReglages() {
   z.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { try { actions[b.dataset.go](); } catch (e) { annonce('⚠ ' + e.message, 'erreur'); } }));
   $('#hub-chercher').onclick = () => ouvrirRechercheReglages();
   $('#hub-niveau').onchange = (e) => appliquerNiveau(e.target.value, true);
-  $('#hub-grand').onchange = (e) => { document.body.classList.toggle('grand-texte', e.target.checked); ecrireLs('gaulix_grand_texte', e.target.checked); };
+  $('#hub-grand').onchange = (e) => { document.body.classList.toggle('grand-texte', e.target.checked); ecrireLs('carte_live_grand_texte', e.target.checked); };
   $('#hub-clair').onchange = (e) => appliquerTheme(e.target.checked);
   $('#hub-langue').onchange = (e) => choisirLangue(e.target.value);
   $('#hub-visite').onclick = () => visiteGuidee(true);
@@ -453,7 +453,7 @@ async function ouvrirAide(page) {
 
 // ---- Visite guidée (première visite, ou Réglages › Revoir la visite) ------------------------------------------
 function visiteGuidee(forcer) {
-  if (!forcer && (lireLs('gaulix_visite', false) || etat.config.installation || new URLSearchParams(location.search).has('panneau'))) return;
+  if (!forcer && (lireLs('carte_live_visite', false) || etat.config.installation || new URLSearchParams(location.search).has('panneau'))) return;
   const etapes = [
     ['.groupes', 'Les 5 rubriques', 'Réseau, Messages, Couverture, Gérer et Réglages : tout part d’ici. Les sous-rubriques s’affichent juste dessous.'],
     ['#accueil', 'Que voulez-vous faire ?', 'Les grandes tuiles mènent à l’essentiel. Le tableau de bord complet est replié en dessous.'],
@@ -464,7 +464,7 @@ function visiteGuidee(forcer) {
   let i = 0;
   let b = document.getElementById('bulle-visite');
   if (!b) { b = document.createElement('div'); b.id = 'bulle-visite'; b.className = 'bulle-visite'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-live', 'polite'); document.body.appendChild(b); }
-  const finir = () => { document.querySelectorAll('.cible-visite').forEach((x) => x.classList.remove('cible-visite')); b.remove(); ecrireLs('gaulix_visite', true); };
+  const finir = () => { document.querySelectorAll('.cible-visite').forEach((x) => x.classList.remove('cible-visite')); b.remove(); ecrireLs('carte_live_visite', true); };
   const montrer = () => {
     document.querySelectorAll('.cible-visite').forEach((x) => x.classList.remove('cible-visite'));
     const [sel, titre, texte] = etapes[i];
@@ -489,8 +489,8 @@ function installerFab() {
 
 // ---- Favoris et fonctions récentes dans la recherche ⚙️🔎 ------------------------------------------------------
 function installerFavoris() {
-  ergo.favoris = lireLs('gaulix_favoris_fonctions', []) || [];
-  ergo.recents = lireLs('gaulix_fonctions_recentes', []) || [];
+  ergo.favoris = lireLs('carte_live_favoris_fonctions', []) || [];
+  ergo.recents = lireLs('carte_live_fonctions_recentes', []) || [];
   const zr = $('#resultats-reglage');
   if (!zr) return;
   const decorer = () => {
@@ -501,7 +501,7 @@ function installerFavoris() {
       e.className = 'etoile'; e.setAttribute('role', 'button'); e.tabIndex = 0;
       const maj = () => { const f = ergo.favoris.includes(nom); e.textContent = f ? '⭐' : '☆'; e.title = f ? 'Retirer de mes raccourcis' : 'Ajouter à mes raccourcis (affichés sur l’accueil)'; e.setAttribute('aria-label', e.title); };
       maj();
-      const basculer = (ev) => { ev.stopPropagation(); ev.preventDefault(); ergo.favoris = ergo.favoris.includes(nom) ? ergo.favoris.filter((x) => x !== nom) : [...ergo.favoris, nom].slice(-8); ecrireLs('gaulix_favoris_fonctions', ergo.favoris); maj(); rendreAccueil(); };
+      const basculer = (ev) => { ev.stopPropagation(); ev.preventDefault(); ergo.favoris = ergo.favoris.includes(nom) ? ergo.favoris.filter((x) => x !== nom) : [...ergo.favoris, nom].slice(-8); ecrireLs('carte_live_favoris_fonctions', ergo.favoris); maj(); rendreAccueil(); };
       e.onclick = basculer;
       e.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') basculer(ev); };
       b.appendChild(e);
@@ -509,12 +509,12 @@ function installerFavoris() {
   };
   new MutationObserver(decorer).observe(zr, { childList: true });
   // Mémorise les dernières fonctions ouvertes par la recherche (proposées en premier, champ vide)
-  zr.addEventListener('click', (ev) => { const b = ev.target.closest('.res-reglage'); if (!b || ev.target.closest('.etoile')) return; const nom = (b.querySelector('b') || {}).textContent; ergo.recents = [nom, ...ergo.recents.filter((x) => x !== nom)].slice(0, 6); ecrireLs('gaulix_fonctions_recentes', ergo.recents); });
+  zr.addEventListener('click', (ev) => { const b = ev.target.closest('.res-reglage'); if (!b || ev.target.closest('.etoile')) return; const nom = (b.querySelector('b') || {}).textContent; ergo.recents = [nom, ...ergo.recents.filter((x) => x !== nom)].slice(0, 6); ecrireLs('carte_live_fonctions_recentes', ergo.recents); });
 }
 
 // ---- Clavier et lecteurs d'écran -----------------------------------------------------------------------------
 function installerAccessibilite() {
-  document.body.classList.toggle('grand-texte', !!lireLs('gaulix_grand_texte', false));
+  document.body.classList.toggle('grand-texte', !!lireLs('carte_live_grand_texte', false));
   const CLIQUABLES = '.ligne[data-num], .ligne[data-cle], .ligne[data-sig], .sig-ligne, .pp-canal, .tuile, .carte-tableau, .message[data-de], tr[data-num], .non-lu, li[data-i]';
   const etiqueter = (racine) => {
     racine.querySelectorAll(CLIQUABLES).forEach((e) => { if (!e.hasAttribute('tabindex')) { e.tabIndex = 0; if (!e.getAttribute('role')) e.setAttribute('role', 'button'); } });
@@ -541,7 +541,7 @@ function installerAccessibilite() {
 // ---- Démarrage (appelé par app.js une fois la carte prête) ---------------------------------------------------
 function demarrerErgonomie() {
   etiqueterNiveaux();
-  ergo.niveau = lireLs('gaulix_niveau', null) || niveauParDefaut();
+  ergo.niveau = lireLs('carte_live_niveau', null) || niveauParDefaut();
   document.body.dataset.niveau = ergo.niveau;
   installerPliTableau();
   installerGroupes();

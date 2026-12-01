@@ -3,18 +3,44 @@
 // passe par le dictionnaire /i18n-xx.json. Les « {} » d'une entrée valent n'importe quel morceau variable (nom,
 // nombre…), lui-même traduit s'il est connu. Le contenu des utilisateurs (messages, noms) porte translate="no" et
 // n'est jamais touché.
+
+// Migration silencieuse des anciennes clés « gaulix_… » (nom technique du projet avant son renommage en
+// « Carte live ») vers leur équivalent « carte_live_… ». Fonction unique, appelée une seule fois ici : langue.js
+// est le tout premier script chargé par chaque page (voir les <script> des .html), donc tout tourne avant que
+// app.js / meshcore.js / ergonomie.js / crise.js / bandeau-monde.js ne lisent la moindre clé. Pour chaque
+// ancienne clé déjà présente chez un visiteur : on reprend sa valeur sous le nouveau nom (sauf si celui-ci
+// existe déjà, migration déjà faite une fois) puis on supprime l'ancienne, sans rien demander à l'utilisateur.
+// Couvre aussi les clés à suffixe variable (brouillons de messages, longueurs de colonnes…), construites par
+// préfixe. Pas de date de retrait ici : contrairement au cookie de session, une clé localStorage non migrée ne
+// casse rien (elle est juste relue avec sa valeur par défaut), donc rien n'oblige à retirer ce code — on peut
+// le faire un jour pour nettoyer, sans urgence.
+(function migrerClesGaulix() {
+  try {
+    const anciennes = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('gaulix_')) anciennes.push(k);
+    }
+    for (const ancienne of anciennes) {
+      const nouvelle = 'carte_live_' + ancienne.slice('gaulix_'.length);
+      if (localStorage.getItem(nouvelle) == null) localStorage.setItem(nouvelle, localStorage.getItem(ancienne));
+      localStorage.removeItem(ancienne);
+    }
+  } catch { /* stockage indisponible (navigation privée, quota dépassé…) : rien à migrer, tant pis */ }
+})();
+
 (function () {
   const LANGUES = { fr: 'Français', en: 'English' };
   const LOCALES = { fr: 'fr-FR', en: 'en-GB' };
   const DEFAUT = 'fr'; // langue par défaut de l'édition quand celle du navigateur n'est pas proposée (édition France)
-  const lire = () => { try { return localStorage.getItem('gaulix_langue'); } catch { return null; } };
+  const lire = () => { try { return localStorage.getItem('carte_live_langue'); } catch { return null; } };
   const nav = String(navigator.language || '').slice(0, 2).toLowerCase();
   let choix = lire() || (LANGUES[nav] ? nav : DEFAUT);
   if (!LANGUES[choix]) choix = DEFAUT;
   window.LANGUES = LANGUES;
   window.LANGUE = choix;
   window.LOCALE = LOCALES[choix];
-  window.choisirLangue = (l) => { try { localStorage.setItem('gaulix_langue', l); } catch { /* navigation privée */ } location.reload(); };
+  window.choisirLangue = (l) => { try { localStorage.setItem('carte_live_langue', l); } catch { /* navigation privée */ } location.reload(); };
   // Liste <option> des langues, pour les sélecteurs de l'interface
   window.optionsLangues = () => Object.entries(LANGUES).map(([k, v]) => `<option value="${k}" ${k === choix ? 'selected' : ''}>${v}</option>`).join('');
   // Traduction d'un texte isolé (pour le code qui en a besoin) : identité en français

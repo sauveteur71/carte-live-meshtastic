@@ -9,7 +9,7 @@
 const crise = {
   secteurs: [], equipes: [], equipesAdrasec: [], modifiable: false, couche: null, apercu: null, coucheUrgence: null, rendu: null,
   etat: { actif: false }, tableau: null, minuteur: null, minutDuree: null, minutCharge: null,
-  visibles: lireLs('gaulix_secteurs_visibles', true), brouillon: null,
+  visibles: lireLs('carte_live_secteurs_visibles', true), brouillon: null,
 };
 const LIB_SENS = { sortie: 'à la sortie', entree: 'à l’entrée', deux: 'à l’entrée et à la sortie' };
 const LIB_ETAT = { dedans: ['ok', '✔ dans le secteur'], dehors: ['echec', '⛔ hors du secteur'], inconnu: ['attente', '… pas encore de position'] };
@@ -72,7 +72,7 @@ function dessinerSecteurs() {
 function cadrerSecteur(s) {
   const f = formeLeaflet(s, {});
   carte.fitBounds(f.getBounds(), { padding: [40, 40], maxZoom: 16 });
-  if (!crise.visibles) { crise.visibles = true; ecrireLs('gaulix_secteurs_visibles', true); dessinerSecteurs(); }
+  if (!crise.visibles) { crise.visibles = true; ecrireLs('carte_live_secteurs_visibles', true); dessinerSecteurs(); }
 }
 function alerteSecteur(m) {
   if (!etat.gestion) return;
@@ -232,7 +232,7 @@ async function ficheSecteurs(opts = {}) {
     <div class="actions-prop"><a class="bouton mini" href="/api/secteurs/journal.csv${opts.journal ? '?secteur=' + encodeURIComponent(opts.journal) : ''}" download>⬇ Exporter le journal (CSV)</a></div>
     <div class="journal-sa">${j.length ? j.map(ligneJournal).join('') : '<div class="vide">Aucun événement.</div>'}</div></div>`;
 
-  $('#sa-visibles').onchange = (e) => { crise.visibles = e.target.checked; ecrireLs('gaulix_secteurs_visibles', crise.visibles); dessinerSecteurs(); };
+  $('#sa-visibles').onchange = (e) => { crise.visibles = e.target.checked; ecrireLs('carte_live_secteurs_visibles', crise.visibles); dessinerSecteurs(); };
   { const t = $('#sa-tout'); if (t) t.onclick = (e) => { e.preventDefault(); ficheSecteurs({ garder: true }); }; }
   z.querySelectorAll('[data-voir-pos]').forEach((l) => (l.onclick = (ev) => { ev.preventDefault(); const [la, lo] = l.dataset.voirPos.split(',').map(Number); carte.setView([la, lo], Math.max(carte.getZoom(), 15)); }));
   // « Voir / créer une équipe » : ouvre l'écran des équipes de la carte (Programmer › 👥 Équipes)

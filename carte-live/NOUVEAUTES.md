@@ -4,6 +4,25 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.51.0
+
+### 🏷️ Retrait du nom « Gaulix » (suite) : cookie de session et clés techniques du navigateur
+- Dernier point laissé de côté par le retrait du nom « Gaulix » (v2.50.0) : le préfixe technique `gaulix`
+  utilisé en interne (jamais affiché) pour le cookie de session, une quarantaine de clés `localStorage`
+  (zone affichée, légende, sons, brouillons de messages, filtres, langue choisie, préférences d'affichage…),
+  deux étiquettes de notification et un verrou navigateur devient **`carte_live`** (ou `carte-live` selon la
+  casse déjà en place pour chaque identifiant).
+- **Migration automatique, sans rien casser** : à la prochaine ouverture de la carte après la mise à jour,
+  chaque ancienne clé `localStorage` déjà présente dans le navigateur est reprise sous son nouveau nom puis
+  supprimée, silencieusement et une seule fois (une clé déjà migrée n'est jamais écrasée). Un visiteur déjà
+  connecté garde sa session : le serveur continue d'accepter l'ancien cookie `gaulix_session` en plus du
+  nouveau `carte_live_session`, le temps que les sessions existantes expirent ou se renouvellent naturellement
+  (le support de l'ancien nom pourra être retiré du code une fois la durée de validité d'un cookie de session,
+  30 jours, largement dépassée depuis cette mise à jour — voir le commentaire dans `src/server.js`).
+- Aucun changement visible pour l'utilisateur ; les tests (`tests/interface.js`) couvrent désormais
+  explicitement cette migration (ancienne clé posée puis reprise, ancien cookie encore accepté, déconnexion
+  effaçant les deux noms de cookie).
+
 ## 2.50.0
 
 ### 🏷️ Retrait du nom « Gaulix » (nettoyage de nom)

@@ -66,8 +66,8 @@ const etat = {
   selection: null,
   trajet: null,
   // Secteur : 'dep' (département configuré), 'voisins' (département + limitrophes) ou 'france'
-  zoneMode: (() => { try { const v = localStorage.getItem('gaulix_zone'); return v === 'france' || v === 'voisins' || /^r\d{2}$/.test(v || '') ? v : 'dep'; } catch { return 'dep'; } })(),
-  zone: (() => { try { return localStorage.getItem('gaulix_zone') !== 'france'; } catch { return true; } })(),
+  zoneMode: (() => { try { const v = localStorage.getItem('carte_live_zone'); return v === 'france' || v === 'voisins' || /^r\d{2}$/.test(v || '') ? v : 'dep'; } catch { return 'dep'; } })(),
+  zone: (() => { try { return localStorage.getItem('carte_live_zone') !== 'france'; } catch { return true; } })(),
   radio: null,
   modeProfil: null,
   coucheCouverture: null,
@@ -355,10 +355,10 @@ function initCarte() {
   carte.on('zoomend moveend overlayadd', desencombrer);
   window.desencombrerEtiquettes = desencombrer;
   let surcouchesMemo = null;
-  try { surcouchesMemo = JSON.parse(localStorage.getItem('gaulix_surcouches') || 'null'); } catch { /* idem */ }
+  try { surcouchesMemo = JSON.parse(localStorage.getItem('carte_live_surcouches') || 'null'); } catch { /* idem */ }
   if (!surcouchesMemo) surcouches['Points de repère'].addTo(carte);
   let choix = fonds[etat.config.fond] ? etat.config.fond : 'Sombre'; // fond par défaut de cette carte (CARTE_FOND)
-  try { const c = localStorage.getItem('gaulix_fond'); if (c && fonds[c]) choix = c; } catch { /* stockage indisponible */ }
+  try { const c = localStorage.getItem('carte_live_fond'); if (c && fonds[c]) choix = c; } catch { /* stockage indisponible */ }
   fonds[choix].addTo(carte);
   // Pas d'internet (installation autonome, coupure) : les tuiles du fond échouent en série → fond hors ligne
   if (fonds['Hors ligne · sombre'] && !/^Hors ligne/.test(choix)) {
@@ -402,13 +402,13 @@ function initCarte() {
     try { dessinerLiens(); } catch { /* pas encore prêt */ }
     try { if (typeof mcRedessiner === 'function') mcRedessiner(); } catch { /* MeshCore absent */ }
     menu.querySelectorAll('[data-fond]').forEach((x) => x.classList.toggle('actif', x === b));
-    try { localStorage.setItem('gaulix_fond', choix); } catch { /* idem */ }
+    try { localStorage.setItem('carte_live_fond', choix); } catch { /* idem */ }
   }));
   menu.querySelectorAll('[data-surcouche]').forEach((b) => (b.onclick = () => {
     const c = surcouches[b.dataset.surcouche];
     if (carte.hasLayer(c)) c.remove(); else c.addTo(carte);
     b.classList.toggle('actif', carte.hasLayer(c));
-    try { localStorage.setItem('gaulix_surcouches', JSON.stringify(Object.keys(surcouches).filter((n) => carte.hasLayer(surcouches[n])))); } catch { /* idem */ }
+    try { localStorage.setItem('carte_live_surcouches', JSON.stringify(Object.keys(surcouches).filter((n) => carte.hasLayer(surcouches[n])))); } catch { /* idem */ }
   }));
   carte.createPane('liens').style.zIndex = 410;
   carte.createPane('traces').style.zIndex = 420;
@@ -441,9 +441,9 @@ const categorie = (n) => CATEGORIES.find((c) => c.roles.includes(n.role)) || CAT
 const passerelleEnLigne = (n) => n.passerelle && n.etatPasserelle !== 'offline' && Date.now() - (n.dernierVuPasserelle || 0) < 5 * 60000;
 etat.legende = (() => {
   const defaut = { cat: Object.fromEntries(CATEGORIES.map((c) => [c.cle, true])), seulMqtt: false, chaleur: true, alertes: true };
-  try { return { ...defaut, ...JSON.parse(localStorage.getItem('gaulix_legende') || '{}') }; } catch { return defaut; }
+  try { return { ...defaut, ...JSON.parse(localStorage.getItem('carte_live_legende') || '{}') }; } catch { return defaut; }
 })();
-const memoLegende = () => { try { localStorage.setItem('gaulix_legende', JSON.stringify(etat.legende)); } catch { /* stockage indisponible */ } };
+const memoLegende = () => { try { localStorage.setItem('carte_live_legende', JSON.stringify(etat.legende)); } catch { /* stockage indisponible */ } };
 
 function visible(n) {
   if (etat.vueReseau === 'meshcore') return false;
@@ -1182,12 +1182,12 @@ function rendreMesNoeuds() {
   $('#resume-mes-noeuds').textContent = lignes.length ? `${adm.length} administré${adm.length > 1 ? 's' : ''}${muets ? ` · ${muets} muet${muets > 1 ? 's' : ''}` : ''}${fav.length ? ` · ${fav.length} favori${fav.length > 1 ? 's' : ''}` : ''}` : 'aucun';
   const ligne = (l) => `<div class="ligne cliquable" data-suivi-ouvrir="${l.id}" data-mc-suivi="${l.mc ? 1 : 0}"><span class="point ${l.statut}"></span><span class="titre">${estFavori(l.id) ? '⭐ ' : ''}${esc(l.nom)} <small>${l.mc ? 'MeshCore · ' : 'Meshtastic · '}${esc(l.role || '')}${l.batterie != null && l.batterie <= 100 ? ` · ${l.batterie} %` : ''}</small></span><span class="meta">${l.vu ? ilYa(l.vu) : l.connu ? '' : 'pas encore vu'}</span></div>`;
   // Alerte « nœud muet » : notification quand un nœud administré ne s'est pas fait entendre depuis N heures
-  const al = lireLs('gaulix_alerte_muets', { actif: false, heures: 3 });
+  const al = lireLs('carte_live_alerte_muets', { actif: false, heures: 3 });
   const reglage = `<div class="reglage-muets"><label class="case"><input type="checkbox" id="muets-actif" ${al.actif ? 'checked' : ''}> 🔔 Me prévenir quand un de mes nœuds se tait depuis</label>
     <select id="muets-heures">${[1, 2, 3, 6, 12, 24].map((h) => `<option value="${h}" ${h === al.heures ? 'selected' : ''}>${h} h</option>`).join('')}</select>
     <small>(notification de ce navigateur, carte ouverte, sur PC ou téléphone)</small></div>`;
   if (al.actif) {
-    const deja = lireLs('gaulix_muets_notifies', {});
+    const deja = lireLs('carte_live_muets_notifies', {});
     const seuil = Date.now() - al.heures * 3600000;
     const nouveaux = adm.filter((l) => l.vu && l.vu < seuil && deja[l.id] !== l.vu);
     for (const l of adm) if (l.vu && l.vu >= seuil && deja[l.id]) delete deja[l.id]; // revenu : on pourra reprévenir
@@ -1195,11 +1195,11 @@ function rendreMesNoeuds() {
       for (const l of nouveaux) deja[l.id] = l.vu;
       const titre = nouveaux.length === 1 ? `🛠 ${nouveaux[0].nom} se tait depuis ${ilYa(nouveaux[0].vu).replace('il y a ', '')}` : `🛠 ${nouveaux.length} de vos nœuds se taisent`;
       const corps = nouveaux.map((l) => `${l.nom} (${l.mc ? 'MeshCore' : 'Meshtastic'}) : ${ilYa(l.vu)}`).join('\n');
-      if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(titre, { body: corps, tag: 'gaulix-muets' }); } catch { /* ignoré */ } }
+      if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(titre, { body: corps, tag: 'carte-live-muets' }); } catch { /* ignoré */ } }
       if (typeof afficherAlerteDirect === 'function') afficherAlerteDirect(titre, corps);
       try { bip([660, 440], 0.2); } catch { /* son indisponible */ }
     }
-    ecrireLs('gaulix_muets_notifies', deja);
+    ecrireLs('carte_live_muets_notifies', deja);
   }
   z.innerHTML = reglage + (adm.length ? '<h4>🛠 Administrés</h4>' + adm.map(ligne).join('') : '')
     + (fav.length ? '<h4>⭐ Favoris</h4>' + fav.map(ligne).join('') : '')
@@ -1208,7 +1208,7 @@ function rendreMesNoeuds() {
   const enregistrer = async () => {
     const v = { actif: ma.checked, heures: Number(mh.value) || 3 };
     if (v.actif && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* ignoré */ } }
-    ecrireLs('gaulix_alerte_muets', v);
+    ecrireLs('carte_live_alerte_muets', v);
   };
   if (ma) ma.onchange = enregistrer;
   if (mh) mh.onchange = enregistrer;
@@ -1246,9 +1246,9 @@ function rendreNoeuds() {
   const zr = $('#filtre-reseau-noeuds');
   if (zr) {
     zr.hidden = !deux;
-    if (!zr.dataset.branche) { zr.dataset.branche = '1'; zr.onclick = (e) => { const b = e.target.closest('[data-r]'); if (!b) return; ecrireLs('gaulix_noeuds_reseau', b.dataset.r); rendreNoeuds(); }; }
+    if (!zr.dataset.branche) { zr.dataset.branche = '1'; zr.onclick = (e) => { const b = e.target.closest('[data-r]'); if (!b) return; ecrireLs('carte_live_noeuds_reseau', b.dataset.r); rendreNoeuds(); }; }
   }
-  const vueR = deux ? lireLs('gaulix_noeuds_reseau', 'tous') : 'mt';
+  const vueR = deux ? lireLs('carte_live_noeuds_reseau', 'tous') : 'mt';
   if (zr) zr.querySelectorAll('[data-r]').forEach((b) => b.classList.toggle('actif', b.dataset.r === vueR));
   const avecMt = vueR !== 'mc', avecMc = deux && vueR !== 'mt';
   let liste = !avecMt ? [] : [...etat.noeuds.values()].filter((n) => (groupe ? true : dansZone(n)) && (
@@ -1277,13 +1277,13 @@ function rendreNoeuds() {
     const l = ligneNoeud(n, alertes.has(n.num) ? 'alerte' : n.statut, sauts + ilYa(n.dernierVu));
     return deux ? l.replace('<span class="titre">', '<span class="titre"><span class="tag-reseau mt">MT</span>') : l;
   };
-  const parType = lireLs('gaulix_mt_par_type', true);
+  const parType = lireLs('carte_live_mt_par_type', true);
   const bp = $('#mt-par-type');
-  if (bp) { bp.classList.toggle('actif', parType); if (!bp.dataset.branche) { bp.dataset.branche = '1'; bp.onclick = () => { ecrireLs('gaulix_mt_par_type', !lireLs('gaulix_mt_par_type', true)); rendreNoeuds(); }; } }
+  if (bp) { bp.classList.toggle('actif', parType); if (!bp.dataset.branche) { bp.dataset.branche = '1'; bp.onclick = () => { ecrireLs('carte_live_mt_par_type', !lireLs('carte_live_mt_par_type', true)); rendreNoeuds(); }; } }
   if (!liste.length) { $('#noeuds').innerHTML = '<div class="vide">Aucun nœud.</div>'; return; }
   if (!parType) { $('#noeuds').innerHTML = liste.slice(0, 400).map(ligne).join(''); return; }
   // Rangement par type (catégories de la légende), groupes repliables, état gardé dans ce navigateur
-  const replies = lireLs('gaulix_mt_replies', {});
+  const replies = lireLs('carte_live_mt_replies', {});
   const familleDe = (n) => n.mcNoeud ? (FAMILLE_MC[n.role] || 'inconnu') : categorie(n).cle;
   $('#noeuds').innerHTML = (avecMc ? FAMILLES : CATEGORIES).map((c) => {
     const l = liste.filter((n) => familleDe(n) === c.cle);
@@ -1291,7 +1291,7 @@ function rendreNoeuds() {
     const actifs = l.filter((n) => n.statut === 'actif').length;
     return `<details class="groupe-mc" data-cat="${c.cle}" ${replies[c.cle] ? '' : 'open'}><summary><i class="pastille-cat" style="background:${c.couleur}"></i><b>${esc(c.nom)}</b> <span class="pastille">${l.length}</span> <small>${actifs} actif${actifs > 1 ? 's' : ''}</small></summary>${l.slice(0, 300).map(ligne).join('')}</details>`;
   }).join('');
-  $('#noeuds').querySelectorAll('details.groupe-mc').forEach((d) => d.addEventListener('toggle', () => { const x = lireLs('gaulix_mt_replies', {}); x[d.dataset.cat] = !d.open; ecrireLs('gaulix_mt_replies', x); }));
+  $('#noeuds').querySelectorAll('details.groupe-mc').forEach((d) => d.addEventListener('toggle', () => { const x = lireLs('carte_live_mt_replies', {}); x[d.dataset.cat] = !d.open; ecrireLs('carte_live_mt_replies', x); }));
 }
 
 // ---- Panneau : trafic ------------------------------------------------------------
@@ -1566,8 +1566,8 @@ async function afficherParcours(rowid) {
 // ---- Messages non lus par canal, sons et alerte des messages directs --------------------------------
 const lireLs = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const ecrireLs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* navigation privée */ } };
-const nonLus = lireLs('gaulix_non_lus', {}); // clé : 'c:<canal>' ou 'direct' -> nombre
-const sons = { canaux: {}, direct: true, notifDirect: true, force: 2, ...lireLs('gaulix_sons', {}) };
+const nonLus = lireLs('carte_live_non_lus', {}); // clé : 'c:<canal>' ou 'direct' -> nombre
+const sons = { canaux: {}, direct: true, notifDirect: true, force: 2, ...lireLs('carte_live_sons', {}) };
 const cleMessage = (m) => (m.vers != null && m.vers !== 0xffffffff ? 'direct' : 'c:' + String(m.canal || '?').toLowerCase());
 const ongletMessagesVisible = () => !document.hidden && !!document.querySelector('.onglets button[data-onglet="messages"].actif');
 // Ce que la liste affichée montre (et que l'utilisateur a donc sous les yeux)
@@ -1628,12 +1628,12 @@ function noterMessageRecu(m) {
   const k = cleMessage(m);
   if (k === 'direct' && !mesNums().has(m.vers >>> 0)) return; // message direct qui ne m'est pas adressé
   noterDernierRecu(k);
-  if (!(ongletMessagesVisible() && filtreVoit(k))) { nonLus[k] = (nonLus[k] || 0) + 1; ecrireLs('gaulix_non_lus', nonLus); }
+  if (!(ongletMessagesVisible() && filtreVoit(k))) { nonLus[k] = (nonLus[k] || 0) + 1; ecrireLs('carte_live_non_lus', nonLus); }
   sonner(k);
   if (k === 'direct') {
     const n = etat.noeuds.get(m.de);
     const titre = `✉️ Message direct de ${n ? n.nomLong || n.id : '!' + (m.de >>> 0).toString(16)}`;
-    if (sons.notifDirect && 'Notification' in window && Notification.permission === 'granted' && document.hidden) { try { new Notification(titre, { body: m.texte || '', tag: 'gaulix-direct' }); } catch { /* ignoré */ } }
+    if (sons.notifDirect && 'Notification' in window && Notification.permission === 'granted' && document.hidden) { try { new Notification(titre, { body: m.texte || '', tag: 'carte-live-direct' }); } catch { /* ignoré */ } }
     afficherAlerteDirect(titre, m.texte);
   }
   majBadgesMessages();
@@ -1671,7 +1671,7 @@ function marquerLus() {
   if (!ongletMessagesVisible()) return;
   let change = false;
   for (const k of Object.keys(nonLus)) if (!k.startsWith('mc') && filtreVoit(k)) { delete nonLus[k]; change = true; }
-  if (change) { ecrireLs('gaulix_non_lus', nonLus); majBadgesMessages(); }
+  if (change) { ecrireLs('carte_live_non_lus', nonLus); majBadgesMessages(); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { marquerLus(); if (typeof rendreMessages === 'function' && ongletMessagesVisible()) rendreMessages(); } });
 // Réglage des sons : une case par canal, alerte des messages directs
@@ -1689,12 +1689,12 @@ function reglerSons(canaux) {
     ${canaux.map((c) => `<label class="case"><input type="checkbox" data-son="${esc(c)}" ${sons.canaux[c.toLowerCase()] ? 'checked' : ''}> 📢 ${esc(c)} <button type="button" class="mini" data-test-son="c:${esc(c.toLowerCase())}">▶</button></label>`).join('')}
     <label class="case"><input type="checkbox" id="son-direct" ${sons.direct ? 'checked' : ''}> ✉️ Messages directs <button type="button" class="mini" data-test-son="direct">▶</button></label>
     <label class="case"><input type="checkbox" id="notif-direct" ${sons.notifDirect ? 'checked' : ''}> Notification de Windows / du téléphone pour un message direct (onglet en arrière-plan)</label>`;
-  z.querySelectorAll('[data-son]').forEach((c) => (c.onchange = () => { sons.canaux[c.dataset.son.toLowerCase()] = c.checked; ecrireLs('gaulix_sons', sons); }));
+  z.querySelectorAll('[data-son]').forEach((c) => (c.onchange = () => { sons.canaux[c.dataset.son.toLowerCase()] = c.checked; ecrireLs('carte_live_sons', sons); }));
   z.querySelectorAll('[data-test-son]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); const k = b.dataset.testSon; if (k === 'direct') sonDirect(); else sonCanal(k.slice(2)); }));
-  $('#son-force').onchange = (e) => { sons.force = Number(e.target.value); ecrireLs('gaulix_sons', sons); sonCanal('essai'); };
-  $('#son-direct').onchange = (e) => { sons.direct = e.target.checked; ecrireLs('gaulix_sons', sons); };
+  $('#son-force').onchange = (e) => { sons.force = Number(e.target.value); ecrireLs('carte_live_sons', sons); sonCanal('essai'); };
+  $('#son-direct').onchange = (e) => { sons.direct = e.target.checked; ecrireLs('carte_live_sons', sons); };
   $('#notif-direct').onchange = async (e) => {
-    sons.notifDirect = e.target.checked; ecrireLs('gaulix_sons', sons);
+    sons.notifDirect = e.target.checked; ecrireLs('carte_live_sons', sons);
     if (e.target.checked && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* refus */ } }
   };
 }
@@ -1770,8 +1770,8 @@ function avertirCleDirect() {
 }
 const memeCanal = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 // ---- Barre des canaux : chaque canal (Meshtastic et MeshCore) en pastille, ceux qui ont du nouveau en tête et en couleur ----
-const dernierRecu = lireLs('gaulix_dernier_recu', {}); // clé de non-lus -> heure du dernier message reçu
-function noterDernierRecu(k) { dernierRecu[k] = Date.now(); ecrireLs('gaulix_dernier_recu', dernierRecu); }
+const dernierRecu = lireLs('carte_live_dernier_recu', {}); // clé de non-lus -> heure du dernier message reçu
+function noterDernierRecu(k) { dernierRecu[k] = Date.now(); ecrireLs('carte_live_dernier_recu', dernierRecu); }
 const msgNouveaux = new Map(); // identifiant de message -> heure où il a été montré comme nouveau
 // Couleur stable par nom de canal (la même partout : pastille et entête des messages)
 const couleurCanal = (nom) => `hsl(${[...String(nom || '').toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 11) % 360} 75% 62%)`;
@@ -1808,7 +1808,7 @@ function brancherBarreCanaux(z) {
   z.querySelectorAll('[data-tout-lu]').forEach((b) => (b.onclick = () => {
     const mcr = b.dataset.toutLu === 'mc';
     for (const k of Object.keys(nonLus)) if (k.startsWith('mc') === mcr) delete nonLus[k];
-    ecrireLs('gaulix_non_lus', nonLus); majBadgesMessages();
+    ecrireLs('carte_live_non_lus', nonLus); majBadgesMessages();
     if (mcr) { if (typeof mcRendreMessages === 'function') mcRendreMessages(); } else rendreMessages();
   }));
   z.querySelectorAll('[data-puce-r]').forEach((b) => (b.onclick = () => {
@@ -2077,7 +2077,7 @@ function annonceReglage(texte, groupe, genre = 'info') {
 // ---- Signalements : un événement posé sur la carte et diffusé en LoRa (membres) ----------------------------
 const sig = { liste: [], couche: null, info: null };
 // Hors connexion : signalements gardés dans le navigateur et envoyés au retour du réseau ; dernière liste connue affichée
-const CLE_SIG_ATTENTE = 'gaulix_sig_attente', CLE_SIG_CACHE = 'gaulix_sig_cache';
+const CLE_SIG_ATTENTE = 'carte_live_sig_attente', CLE_SIG_CACHE = 'carte_live_sig_cache';
 const sigEnAttente = () => lireLs(CLE_SIG_ATTENTE, []) || [];
 let envoiSigEnCours = false;
 async function envoyerSigEnAttente() {
@@ -2138,7 +2138,7 @@ async function formSignalement(lat, lon) {
   await chargerSignalements();
   const r = sig.info;
   if (!r) return;
-  const mem = lireLs('gaulix_sig', {}) || {};
+  const mem = lireLs('carte_live_sig', {}) || {};
   $('#fiche').hidden = false; etat.selection = null;
   const z = $('#fiche-contenu');
   // Canaux Meshtastic cochés : ceux du dernier envoi, sinon Fr_Balise et Alerte (comme GerMaCrise / Bipper)
@@ -2235,7 +2235,7 @@ async function formSignalement(lat, lon) {
     const texte = $('#sig-texte') ? $('#sig-texte').checked : true;
     if (!mt.length && mc === '' && !(await confirmer('Aucun réseau choisi : le signalement restera seulement sur la carte. Continuer ?'))) return;
     const b = $('#sig-envoyer'); b.disabled = true; b.textContent = 'Envoi…';
-    ecrireLs('gaulix_sig', { mt, mc, cat, texte });
+    ecrireLs('carte_live_sig', { mt, mc, cat, texte });
     try {
       const corpsSig = { lat, lon, type, titre: $('#sig-titre').value, details: $('#sig-details').value, dureeH: Number($('#sig-duree').value), mt, mc, texte, forme, trace: forme === 'point' ? null : contour(forme) };
       let s;
@@ -2420,10 +2420,10 @@ document.addEventListener('scroll', fermerMenuNoeud, true);
 // Insère une position (« meshand: lat,lon ») dans une zone de saisie
 // ---- Saisie des messages (Meshtastic et MeshCore) : brouillon gardé par conversation, messages rapides, @mention ----
 const MSG_RAPIDES_DEFAUT = ['RAS', 'Bien reçu', 'En route', 'Sur place', 'Besoin d’aide', 'Fin de mission', 'Je vous reçois 5/9'];
-const msgRapides = () => { const l = lireLs('gaulix_msg_rapides', null); return Array.isArray(l) && l.length ? l : MSG_RAPIDES_DEFAUT; };
+const msgRapides = () => { const l = lireLs('carte_live_msg_rapides', null); return Array.isArray(l) && l.length ? l : MSG_RAPIDES_DEFAUT; };
 function ameliorerSaisie(ta, { cle, noms, apres }) {
   if (!ta) return;
-  const k = () => 'gaulix_brouillon_' + cle();
+  const k = () => 'carte_live_brouillon_' + cle();
   // Brouillon : repris s'il n'y a rien dans la zone, gardé à chaque frappe, effacé après l'envoi
   if (!ta.value) { const b = lireLs(k(), ''); if (b) { ta.value = b; ta.dispatchEvent(new Event('input')); } }
   if (!ta.dataset.ameliore) {
@@ -2466,7 +2466,7 @@ function ameliorerSaisie(ta, { cle, noms, apres }) {
       if (!v) return;
       if (v === '__modifier') {
         const r = await saisir('Messages rapides, séparés par « | » :', msgRapides().join(' | '));
-        if (r != null) { ecrireLs('gaulix_msg_rapides', r.split('|').map((x) => x.trim()).filter(Boolean).slice(0, 20)); remplir(); }
+        if (r != null) { ecrireLs('carte_live_msg_rapides', r.split('|').map((x) => x.trim()).filter(Boolean).slice(0, 20)); remplir(); }
         return;
       }
       ta.value = ta.value.trim() ? ta.value.trimEnd() + ' ' + v : v;
@@ -3418,7 +3418,7 @@ document.addEventListener('toggle', (e) => { const d = e.target; if (d.matches &
 async function chargerHistorique() {
   const z = $('#historique');
   if (!z) return;
-  const jours = Number(localStorage.getItem('gaulix_histo_jours')) || 30;
+  const jours = Number(localStorage.getItem('carte_live_histo_jours')) || 30;
   let r;
   try { r = await api('/api/historique?jours=' + jours); } catch (e) { z.innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
   const p = r.points;
@@ -3438,7 +3438,7 @@ async function chargerHistorique() {
     ${c('mc_paquets', `Paquets MeshCore par ${unite}`, '', 0)}`}
     <p class="note">Un résumé par heure, et par jour au-delà de 7 jours, conservé plus d’un an (les données détaillées, elles, sont purgées après ${etat.config.retentionJours} jours). Base de données : ${r.base.totalMo} Mo, dont ${r.base.libreMo} Mo de place libérée ; compactage automatique le dimanche vers 4 h quand c’est utile.</p>
     ${etat.admin && r.base.libreMo > 50 ? `<div class="actions-prop"><button id="histo-compacter">Compacter la base maintenant (${r.base.libreMo} Mo à récupérer)</button></div>` : ''}`;
-  $('#histo-jours').onchange = (e) => { try { localStorage.setItem('gaulix_histo_jours', e.target.value); } catch { /* ignoré */ } chargerHistorique(); };
+  $('#histo-jours').onchange = (e) => { try { localStorage.setItem('carte_live_histo_jours', e.target.value); } catch { /* ignoré */ } chargerHistorique(); };
   const bc = $('#histo-compacter');
   if (bc) bc.onclick = async () => {
     if (!(await confirmer('Compacter la base ? La carte ne répond plus pendant quelques minutes (selon la taille).'))) return;
@@ -3576,8 +3576,8 @@ const ACCES = {
   voiture: { icone: '🚗', nom: 'en voiture' }, '4x4': { icone: '🚙', nom: 'en 4×4 (piste)' }, pied: { icone: '🥾', nom: 'à pied (sentier)' }, aucun: { icone: '⛰️', nom: 'hors chemin' },
 };
 const NIV_ACCES = { tous: 0, pied: 1, '4x4': 2, voiture: 3 };
-etat.filtreAcces = (() => { try { return localStorage.getItem('gaulix_acces') || 'tous'; } catch { return 'tous'; } })();
-etat.filtreActifs = (() => { try { return localStorage.getItem('gaulix_plan_actifs') === '1'; } catch { return false; } })();
+etat.filtreAcces = (() => { try { return localStorage.getItem('carte_live_acces') || 'tous'; } catch { return 'tous'; } })();
+etat.filtreActifs = (() => { try { return localStorage.getItem('carte_live_plan_actifs') === '1'; } catch { return false; } })();
 const paramActifs = () => (etat.filtreActifs ? '&actifs=1' : '');
 // Numéros des sites recommandés sur la carte : ceux du plan affiché (filtré ou non par l'accès)
 function appliquerPlan() {
@@ -3606,7 +3606,7 @@ function texteAcces(a) {
   return `<b>${ACCES[a.type].icone} ${ACCES[a.type].nom}</b>${parts.length ? ' · ' + parts.join(' · ') : ' · aucune voie à moins de 400 m'}`;
 }
 
-etat.depEtude = (() => { try { return localStorage.getItem('gaulix_dep_etude') || null; } catch { return null; } })();
+etat.depEtude = (() => { try { return localStorage.getItem('carte_live_dep_etude') || null; } catch { return null; } })();
 let jetonRelief = 0;
 async function chargerRelief(recadrer) {
   const jeton = ++jetonRelief;
@@ -3862,8 +3862,8 @@ function ajouterSiteCouverture(latlng) {
 
 // ---- Couverture actuelle du réseau (relais et passerelles détectés) ----------------------------------
 async function couvertureReseau() {
-  const hn = Number(localStorage.getItem('gaulix_hn')) || 6;
-  const actifsSeuls = localStorage.getItem('gaulix_couv_actifs') === '1';
+  const hn = Number(localStorage.getItem('carte_live_hn')) || 6;
+  const actifsSeuls = localStorage.getItem('carte_live_couv_actifs') === '1';
   $('#fiche').hidden = false;
   etat.selection = null;
   $('#fiche-contenu').innerHTML = '<h2>Couverture actuelle du réseau</h2><div class="alerte info-lecture"><span class="sablier"></span> Calcul de la zone couverte par les relais et passerelles détectés…</div>';
@@ -3871,7 +3871,7 @@ async function couvertureReseau() {
   try { r = await api(`/api/relief/couverture-reseau?hn=${hn}${etat.vueReseau === 'meshcore' ? '&reseau=meshcore' : ''}${actifsSeuls ? '&actifs=1' : ''}`); } catch (e) { $('#fiche-contenu').innerHTML = `<h2>Couverture actuelle du réseau</h2><div class="vide">${esc(e.message)}</div>`; return; }
   const dep = etat.relief && etat.relief.departement ? etat.relief.departement.nom : 'le département';
   const critereVu = actifsSeuls ? 'actuellement actif' : 'entendu depuis 24 h';
-  if (r.vide) { $('#fiche-contenu').innerHTML = `<h2>Couverture actuelle du réseau</h2><div class="vide">Aucun relais ni passerelle ${etat.vueReseau === 'meshcore' ? 'MeshCore ' : ''}positionné et ${critereVu} dans ${esc(dep)}.${actifsSeuls ? ' <button id="actifs-vide-tous" class="mini">Voir avec les 24 h</button>' : ''}</div>`; if (actifsSeuls) $('#actifs-vide-tous').onclick = () => { try { localStorage.setItem('gaulix_couv_actifs', '0'); } catch { /* ignoré */ } couvertureReseau(); }; return; }
+  if (r.vide) { $('#fiche-contenu').innerHTML = `<h2>Couverture actuelle du réseau</h2><div class="vide">Aucun relais ni passerelle ${etat.vueReseau === 'meshcore' ? 'MeshCore ' : ''}positionné et ${critereVu} dans ${esc(dep)}.${actifsSeuls ? ' <button id="actifs-vide-tous" class="mini">Voir avec les 24 h</button>' : ''}</div>`; if (actifsSeuls) $('#actifs-vide-tous').onclick = () => { try { localStorage.setItem('carte_live_couv_actifs', '0'); } catch { /* ignoré */ } couvertureReseau(); }; return; }
   if (etat.coucheCouverture) etat.coucheCouverture.remove();
   const e = r.emprise, g = L.layerGroup();
   L.imageOverlay(r.image, [[e.sud, e.ouest], [e.nord, e.est]], { opacity: 0.75, pane: 'couverture', className: 'pixelise' }).addTo(g);
@@ -3898,7 +3898,7 @@ async function couvertureReseau() {
     ${tries.map((n) => `<div class="ligne" data-ouvrir-noeud="${esc(String(n.num))}"><span class="point ${n.propreKm2 > 0 ? 'actif' : 'inactif'}"></span><span class="titre">${esc(n.nom || String(n.num))}<small>${n.km2} km² au total · antenne ${n.hauteur} m ${n.fiche ? '<span title="Valeurs de la fiche d’installation">📋</span>' : '(supposée)'}</small></span><span class="meta"><b>${n.propreKm2} km²</b> seul</span></div>`).join('')}
     <div class="actions-prop"><button id="couv-vers-plan" class="principal">🗺️ Où ajouter des relais ? (plan)</button></div>
     <p class="note">Turquoise : ≥ 10 dB de marge · jaune : 0 à 10 dB · orange : en limite. Hypothèse : antennes à ${hn} m, nœud desservi à 2 m du sol. ${r.env != null ? `Pertes de végétation et bâti : ${r.env} dB.` : ''}</p>`;
-  $('#hn-recalc').onclick = () => { try { localStorage.setItem('gaulix_hn', $('#hn-reseau').value); localStorage.setItem('gaulix_couv_actifs', $('#actifs-reseau').checked ? '1' : '0'); } catch { /* ignoré */ } couvertureReseau(); };
+  $('#hn-recalc').onclick = () => { try { localStorage.setItem('carte_live_hn', $('#hn-reseau').value); localStorage.setItem('carte_live_couv_actifs', $('#actifs-reseau').checked ? '1' : '0'); } catch { /* ignoré */ } couvertureReseau(); };
   $('#couv-vers-plan').onclick = () => allerPlan();
   suivreApprox(r, () => etat.coucheCouverture === g, () => couvertureReseau());
   $('#fiche-contenu').querySelectorAll('[data-ouvrir-noeud]').forEach((el) => (el.onclick = () => {
@@ -3908,7 +3908,7 @@ async function couvertureReseau() {
 }
 // ---- Couverture mesurée (positions réelles des émetteurs + réceptions des passerelles) ------------------
 async function couvertureMesuree(jours, noeud) {
-  jours = jours || Number(localStorage.getItem('gaulix_mes_jours')) || 7;
+  jours = jours || Number(localStorage.getItem('carte_live_mes_jours')) || 7;
   $('#fiche').hidden = false;
   etat.selection = null;
   $('#fiche-contenu').innerHTML = '<h2>Couverture mesurée</h2><div class="alerte info-lecture"><span class="sablier"></span> Regroupement des mesures…</div>';
@@ -3953,7 +3953,7 @@ async function couvertureMesuree(jours, noeud) {
         <li>Ouvrez sa fiche, puis « Couverture mesurée de ce nœud » : chaque position reçue apparaît, avec la passerelle qui l’a entendue et le SNR.</li>
         <li>Le modèle de relief se recale automatiquement avec ces mesures au prochain calcul (chaque nuit, ou « Recalculer » côté admin).</li>
       </ol></details>`;
-  $('#mes-jours').onchange = () => { try { localStorage.setItem('gaulix_mes_jours', $('#mes-jours').value); } catch { /* ignoré */ } couvertureMesuree(Number($('#mes-jours').value), noeud); };
+  $('#mes-jours').onchange = () => { try { localStorage.setItem('carte_live_mes_jours', $('#mes-jours').value); } catch { /* ignoré */ } couvertureMesuree(Number($('#mes-jours').value), noeud); };
   const mt = $('#mes-tous'); if (mt) mt.onclick = () => couvertureMesuree(jours, null);
 }
 // ---- Simulation « et si… » : retirer ou ajouter des relais --------------------------------------------
@@ -4492,9 +4492,9 @@ function terminerZone() {
   const nom = (d.nom || '').trim() || `Zone${polys.length > 1 ? 's' : ''} du ${new Date().toLocaleDateString('fr-FR')}`;
   arreterZone();
   // Enregistrée dans ce navigateur pour la retrouver (10 au plus, la plus récente en tête)
-  const l = lireLs('gaulix_zones', []).filter((z) => z.nom !== nom);
+  const l = lireLs('carte_live_zones', []).filter((z) => z.nom !== nom);
   l.unshift({ nom, polygones: polys });
-  ecrireLs('gaulix_zones', l.slice(0, 10));
+  ecrireLs('carte_live_zones', l.slice(0, 10));
   const zm = $('#zone-memo'); if (zm) zm.innerHTML = '<option value="">Zones enregistrées…</option>' + l.slice(0, 10).map((z, i) => `<option value="${i}">${esc(z.nom)}</option>`).join('');
   planZoneDessinee(polys, nom);
 }
@@ -4503,7 +4503,7 @@ async function planZoneDessinee(polys, nom, opts = {}) {
   // Ancien format : une seule zone (liste de points)
   if (polys.length && typeof polys[0][0] === 'number') polys = [polys];
   const objectif = Number(($('#plan-objectif') || {}).value) || 95, max = Number(($('#plan-max') || {}).value) || 10;
-  const acces = opts.acces || ($('#plan-acces') || {}).value || lireLs('gaulix_zone_acces', null) || 'tous', reseau = $('#plan-reseau') ? $('#plan-reseau').checked : true, realiste = $('#plan-realiste') ? $('#plan-realiste').checked : false;
+  const acces = opts.acces || ($('#plan-acces') || {}).value || lireLs('carte_live_zone_acces', null) || 'tous', reseau = $('#plan-reseau') ? $('#plan-reseau').checked : true, realiste = $('#plan-realiste') ? $('#plan-realiste').checked : false;
   $('#fiche').hidden = false;
   etat.selection = null;
   const z = $('#fiche-contenu');
@@ -4547,7 +4547,7 @@ async function planZoneDessinee(polys, nom, opts = {}) {
   const gx = $('#zone-gpx'); if (gx) gx.onclick = () => telechargerGpx(`zone-${nom.replace(/[^\w-]+/g, '-')}.gpx`, r.sites.map((x) => ({ lat: x.lat, lon: x.lon, alt: x.alt, nom: `${x.rang} - ${nomSommet(x)}`, desc: `+${x.gainKm2} km², cumul ${x.totalPct} %` })));
   $('#zone-refaire').onclick = () => commencerZone();
   z.querySelectorAll('.ligne-alt').forEach((el) => (el.onclick = () => carte.flyTo([Number(el.dataset.lat), Number(el.dataset.lon)], 14)));
-  $('#zone-acces').onchange = (ev) => { ecrireLs('gaulix_zone_acces', ev.target.value); planZoneDessinee(polys, nom, { acces: ev.target.value }); };
+  $('#zone-acces').onchange = (ev) => { ecrireLs('carte_live_zone_acces', ev.target.value); planZoneDessinee(polys, nom, { acces: ev.target.value }); };
 }
 
 // ---- Plan pour couvrir le département ------------------------------------------------------------
@@ -4593,11 +4593,11 @@ async function planDepartement() {
 // Blocs repliables de l'onglet Couverture (plan, plan à budget, sites routiers, déplacement) : repliés, l'onglet tient
 // sans défilement ; le plan est ouvert par défaut, et chaque choix est gardé sur l'appareil
 const PLIS_PLAN_DEFAUT = { 'bloc-plan': true };
-const pliPlan = (id) => { const m = lireLs('gaulix_plis_couverture', null) || PLIS_PLAN_DEFAUT; return m[id] ? 'open' : ''; };
+const pliPlan = (id) => { const m = lireLs('carte_live_plis_couverture', null) || PLIS_PLAN_DEFAUT; return m[id] ? 'open' : ''; };
 document.addEventListener('toggle', (e) => {
   const d = e.target;
   if (!d.matches || !d.matches('details.pli-plan[id]')) return;
-  const m = { ...(lireLs('gaulix_plis_couverture', null) || PLIS_PLAN_DEFAUT) }; m[d.id] = d.open; ecrireLs('gaulix_plis_couverture', m);
+  const m = { ...(lireLs('carte_live_plis_couverture', null) || PLIS_PLAN_DEFAUT) }; m[d.id] = d.open; ecrireLs('carte_live_plis_couverture', m);
 }, true);
 
 // ---- Sites routiers (webcams du Département et de la DIR Massif Central) ---------------------------------
@@ -4757,7 +4757,7 @@ function brancherChoixDepartement() {
   const changer = (code) => {
     const carteDep = etat.config.departement && etat.config.departement.code;
     etat.depEtude = code === carteDep ? null : code;
-    try { if (etat.depEtude) localStorage.setItem('gaulix_dep_etude', etat.depEtude); else localStorage.removeItem('gaulix_dep_etude'); } catch { /* ignoré */ }
+    try { if (etat.depEtude) localStorage.setItem('carte_live_dep_etude', etat.depEtude); else localStorage.removeItem('carte_live_dep_etude'); } catch { /* ignoré */ }
     etat.sommets = []; etat.classement = null; etat.relief = null;
     if (etat.coucheCouverture) { etat.coucheCouverture.remove(); etat.coucheCouverture = null; }
     dessinerSommets();
@@ -4803,7 +4803,7 @@ async function rendreSites() {
       <h4>🖊 Ou une zone dessinée à la main</h4>
       <p class="note">Secteur d’intervention, vallée, massif, itinéraire de course… Mêmes critères que ci-dessus, appliqués à la seule zone dessinée.</p>
       <div class="actions-prop"><button id="zone-dessiner">🖊 Dessiner une zone</button>
-        <select id="zone-memo" title="Zones déjà dessinées dans ce navigateur"><option value="">Zones enregistrées…</option>${lireLs('gaulix_zones', []).map((z, k) => `<option value="${k}">${esc(z.nom)}</option>`).join('')}</select>
+        <select id="zone-memo" title="Zones déjà dessinées dans ce navigateur"><option value="">Zones enregistrées…</option>${lireLs('carte_live_zones', []).map((z, k) => `<option value="${k}">${esc(z.nom)}</option>`).join('')}</select>
         <button id="zone-suppr" class="mini" title="Oublier la zone choisie">🗑</button></div>
     </details>
     <details class="bloc-plan pli-plan" id="bloc-budget" ${pliPlan('bloc-budget')}>
@@ -4882,20 +4882,20 @@ async function rendreSites() {
   if (bd) bd.onclick = () => optimiserRelais(Number($('#dep-rayon').value), $('#dep-acces').value);
   const bb = $('#budget-calculer');
   if (bb) {
-    try { const v = localStorage.getItem('gaulix_budget'); if (v) { const o = JSON.parse(v); for (const k of ['n', 'acces', 'altmax', 'secteur', 'solaire', 'mat']) if (o[k] != null && $('#budget-' + k)) $('#budget-' + k).value = o[k]; } } catch { /* ignoré */ }
+    try { const v = localStorage.getItem('carte_live_budget'); if (v) { const o = JSON.parse(v); for (const k of ['n', 'acces', 'altmax', 'secteur', 'solaire', 'mat']) if (o[k] != null && $('#budget-' + k)) $('#budget-' + k).value = o[k]; } } catch { /* ignoré */ }
     bb.onclick = () => {
       const o = Object.fromEntries(['n', 'acces', 'altmax', 'secteur', 'solaire', 'mat'].map((k) => [k, $('#budget-' + k).value]));
-      try { localStorage.setItem('gaulix_budget', JSON.stringify(o)); } catch { /* ignoré */ }
+      try { localStorage.setItem('carte_live_budget', JSON.stringify(o)); } catch { /* ignoré */ }
       planBudget(o);
     };
   }
   { const bz = $('#zone-dessiner'); if (bz) bz.onclick = () => commencerZone(); }
-  { const zm = $('#zone-memo'); if (zm) zm.onchange = () => { const z = lireLs('gaulix_zones', [])[Number(zm.value)]; if (z) planZoneDessinee(z.polygones || z.polygone, z.nom); }; }
-  { const zs = $('#zone-suppr'); if (zs) zs.onclick = async () => { const zm = $('#zone-memo'); const l = lireLs('gaulix_zones', []); const k = Number(zm.value); if (zm.value === '' || !l[k]) return; if (!(await confirmer(`Oublier la zone « ${l[k].nom} » ?`))) return; l.splice(k, 1); ecrireLs('gaulix_zones', l); zm.innerHTML = '<option value="">Zones enregistrées…</option>' + l.map((z, i) => `<option value="${i}">${esc(z.nom)}</option>`).join(''); }; }
+  { const zm = $('#zone-memo'); if (zm) zm.onchange = () => { const z = lireLs('carte_live_zones', [])[Number(zm.value)]; if (z) planZoneDessinee(z.polygones || z.polygone, z.nom); }; }
+  { const zs = $('#zone-suppr'); if (zs) zs.onclick = async () => { const zm = $('#zone-memo'); const l = lireLs('carte_live_zones', []); const k = Number(zm.value); if (zm.value === '' || !l[k]) return; if (!(await confirmer(`Oublier la zone « ${l[k].nom} » ?`))) return; l.splice(k, 1); ecrireLs('carte_live_zones', l); zm.innerHTML = '<option value="">Zones enregistrées…</option>' + l.map((z, i) => `<option value="${i}">${esc(z.nom)}</option>`).join(''); }; }
   const pc = $('#plan-calculer');
   if (pc) {
-    try { const v = localStorage.getItem('gaulix_plan'); if (v) { const o = JSON.parse(v); $('#plan-objectif').value = o.objectif; $('#plan-max').value = o.max; $('#plan-acces').value = o.acces; $('#plan-reseau').checked = o.reseau; if (o.hs && $('#plan-hs')) $('#plan-hs').value = o.hs; if (o.altmax && $('#plan-altmax')) $('#plan-altmax').value = o.altmax; } } catch { /* ignoré */ }
-    const sauverPlan = () => { try { localStorage.setItem('gaulix_plan', JSON.stringify({ objectif: $('#plan-objectif').value, max: $('#plan-max').value, acces: $('#plan-acces').value, reseau: $('#plan-reseau').checked, hs: ($('#plan-hs') || {}).value, altmax: ($('#plan-altmax') || {}).value })); } catch { /* ignoré */ } };
+    try { const v = localStorage.getItem('carte_live_plan'); if (v) { const o = JSON.parse(v); $('#plan-objectif').value = o.objectif; $('#plan-max').value = o.max; $('#plan-acces').value = o.acces; $('#plan-reseau').checked = o.reseau; if (o.hs && $('#plan-hs')) $('#plan-hs').value = o.hs; if (o.altmax && $('#plan-altmax')) $('#plan-altmax').value = o.altmax; } } catch { /* ignoré */ }
+    const sauverPlan = () => { try { localStorage.setItem('carte_live_plan', JSON.stringify({ objectif: $('#plan-objectif').value, max: $('#plan-max').value, acces: $('#plan-acces').value, reseau: $('#plan-reseau').checked, hs: ($('#plan-hs') || {}).value, altmax: ($('#plan-altmax') || {}).value })); } catch { /* ignoré */ } };
     if ($('#plan-hs')) $('#plan-hs').onchange = sauverPlan;
     if ($('#plan-altmax')) $('#plan-altmax').onchange = sauverPlan;
     pc.onclick = () => {
@@ -4908,7 +4908,7 @@ async function rendreSites() {
     fa.value = etat.filtreAcces;
     fa.onchange = async () => {
       etat.filtreAcces = fa.value;
-      try { localStorage.setItem('gaulix_acces', fa.value); } catch { /* indisponible */ }
+      try { localStorage.setItem('carte_live_acces', fa.value); } catch { /* indisponible */ }
       try { const c2 = await api('/api/relief/classement?acces=' + fa.value + paramActifs()); if (!c2.attente) { etat.classement = c2; appliquerPlan(); } } catch { /* ignore */ }
       dessinerSommets();
       rendreSites();
@@ -4917,7 +4917,7 @@ async function rendreSites() {
   if (fac) {
     fac.onchange = async () => {
       etat.filtreActifs = fac.checked;
-      try { localStorage.setItem('gaulix_plan_actifs', fac.checked ? '1' : '0'); } catch { /* indisponible */ }
+      try { localStorage.setItem('carte_live_plan_actifs', fac.checked ? '1' : '0'); } catch { /* indisponible */ }
       try { const c2 = await api('/api/relief/classement?acces=' + etat.filtreAcces + paramActifs()); if (!c2.attente) { etat.classement = c2; appliquerPlan(); } } catch { /* ignore */ }
       dessinerSommets();
       rendreSites();
@@ -6228,7 +6228,7 @@ function appliquerZone(recadrer) {
   etat.zone = etat.zoneMode !== 'france';
   // Le reste de l'application lit etat.config.zone : on y place le rectangle du secteur choisi
   etat.config.zone = etat.zoneMode === 'voisins' ? v.bbox : reg ? reg.bbox : etat.config.zoneDep;
-  try { localStorage.setItem('gaulix_zone', etat.zoneMode); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem('carte_live_zone', etat.zoneMode); } catch { /* stockage indisponible */ }
   const b = $('#sel-zone');
   // Régions de France, une seule fois
   if (!b.querySelector('optgroup') && (etat.config.regions || []).length) {
@@ -6592,7 +6592,7 @@ function brancherInterface() {
   installerTiroir();
   { const b = $('#outil-passerelle'); if (b) { b.hidden = !(etat.config.passerelleDispo && etat.admin); b.onclick = () => { b.closest('details').open = false; ouvrirPasserelle(); }; } }
   installerFicheTiroir();
-  appliquerTheme(lireLs('gaulix_theme_clair', false));
+  appliquerTheme(lireLs('carte_live_theme_clair', false));
   { const b = $('#outil-theme'); if (b) b.onclick = () => appliquerTheme(!document.body.classList.contains('theme-clair')); }
   { const b = $('#outil-installer'); if (b) b.onclick = async () => { if (!invitationInstall) return; invitationInstall.prompt(); await invitationInstall.userChoice.catch(() => null); invitationInstall = null; b.hidden = true; }; }
   $('#replier').onclick = () => { $('#panneau').classList.add('replie'); $('#deplier').hidden = false; document.body.classList.add('panneau-replie'); };
@@ -6622,7 +6622,7 @@ function brancherInterface() {
   { const fe = $('#form-envoi'), bp = $('#btn-position-envoi');
     ameliorerSaisie(fe.texte, { cle: () => 'mt:' + (filtreMessages === 'direct' ? 'direct:' + (fe.vers.value || '') : filtreMessages), apres: bp && bp.parentElement,
       noms: () => [...etat.noeuds.values()].filter((n) => n.dernierVu && Date.now() - n.dernierVu < 7 * 86400000).flatMap((n) => [n.nomCourt, n.nomLong]) }); }
-  { const g = $('#groupe-noeuds'); if (g) { try { g.value = localStorage.getItem('gaulix_groupe') || ''; } catch { /* ignoré */ } g.hidden = !etat.membre; g.onchange = () => { try { localStorage.setItem('gaulix_groupe', g.value); } catch { /* ignoré */ } rendreNoeuds(); }; } }
+  { const g = $('#groupe-noeuds'); if (g) { try { g.value = localStorage.getItem('carte_live_groupe') || ''; } catch { /* ignoré */ } g.hidden = !etat.membre; g.onchange = () => { try { localStorage.setItem('carte_live_groupe', g.value); } catch { /* ignoré */ } rendreNoeuds(); }; } }
   $('#fenetre').onchange = chargerLiens;
   // Bascules de couche : SEULEMENT les boutons porteurs d'un data-couche. La classe « bascule » sert aussi
   // au style des boutons du menu Outils et du menu Radio : sans le filtre, ce gestionnaire écrasait leur
@@ -6631,7 +6631,7 @@ function brancherInterface() {
     const c = b.dataset.couche;
     etat.couches[c] = !etat.couches[c];
     b.classList.toggle('actif', etat.couches[c]);
-    ecrireLs('gaulix_couches', etat.couches); // choix gardé pour la prochaine visite
+    ecrireLs('carte_live_couches', etat.couches); // choix gardé pour la prochaine visite
     if (c === 'inactifs') { dessinerNoeuds(); rendreLegende(); } else if (c === 'sommets') dessinerSommets(); else if (c === 'animations') { if (typeof dessinerAxes === 'function') dessinerAxes(); } else if (c === 'federation') dessinerFederation(); else if (c === 'routiers') dessinerRoutiers(); else if (c === 'dfci') dessinerDfci(); else if (c === 'radar') dessinerRadar(); else if (c === 'feux') dessinerFeux(); else if (c === 'aprs') { dessinerAprs(); rendreLegende(); } else if (c === 'rivieres') { dessinerRivieres(); rendreLegende(); } else if (c === 'lorawan') { dessinerLorawan(); rendreLegende(); } else if (c === 'releves') dessinerReleves(); else dessinerLiens();
   }));
   $('#filtres').onclick = (e) => {
@@ -7045,7 +7045,7 @@ function installerTiroir() {
   const appliquer = (e) => {
     document.body.classList.remove('tiroir-reduit', 'tiroir-moitie', 'tiroir-plein');
     if (mq.matches) document.body.classList.add('tiroir-' + e);
-    etat.tiroir = e; ecrireLs('gaulix_tiroir', e);
+    etat.tiroir = e; ecrireLs('carte_live_tiroir', e);
     const o = document.querySelector('.outils');
     if (o) document.documentElement.style.setProperty('--h-outils', o.offsetHeight + 'px');
     majReduit(); majPlein();
@@ -7053,7 +7053,7 @@ function installerTiroir() {
   };
   // Hauteur réelle du tiroir suivie en continu (attribution et boutons de la carte juste au-dessus, jamais au milieu)
   if (window.ResizeObserver) new ResizeObserver(() => { if (mq.matches) document.documentElement.style.setProperty('--h-tiroir-reel', p.offsetHeight + 'px'); }).observe(p);
-  appliquer(lireLs('gaulix_tiroir', 'reduit'));
+  appliquer(lireLs('carte_live_tiroir', 'reduit'));
   mq.addEventListener('change', () => appliquer(etat.tiroir || 'reduit'));
   window.addEventListener('resize', () => { const o = document.querySelector('.outils'); if (o) document.documentElement.style.setProperty('--h-outils', o.offsetHeight + 'px'); majReduit(); majPlein(); });
   p.querySelector('.reduire-tiroir').onclick = () => appliquer('reduit');
@@ -7134,7 +7134,7 @@ function installerFicheTiroir() {
 // ---- Thème clair à fort contraste (plein soleil), choisi dans Outils, gardé dans ce navigateur ----
 function appliquerTheme(clair) {
   document.body.classList.toggle('theme-clair', clair);
-  ecrireLs('gaulix_theme_clair', clair);
+  ecrireLs('carte_live_theme_clair', clair);
   const b = $('#outil-theme'); if (b) b.textContent = clair ? '🌙 Thème sombre' : '☀️ Thème clair (plein soleil)';
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = clair ? '#ffffff' : '#0f172a';
 }
@@ -7248,11 +7248,11 @@ async function demarrer() {
   // Couches : masquées par défaut sur cette carte (CARTE_COUCHES_MASQUEES), puis choix du visiteur
   for (const c of etat.config.couchesMasquees || []) if (c in etat.couches) etat.couches[c] = false;
   // Téléphone ou tablette, sans choix enregistré : pas d'animation des paquets (coûteuse sur mobile)
-  const choixCouches = lireLs('gaulix_couches', null);
+  const choixCouches = lireLs('carte_live_couches', null);
   // Ménage : une version précédente pouvait enregistrer une clé parasite « undefined » (un clic sur un bouton
   // du menu Outils passait par la bascule des couches). On la retire sans toucher aux choix légitimes.
   if (choixCouches && Object.keys(choixCouches).some((k) => !(k in etat.couches))) {
-    ecrireLs('gaulix_couches', Object.fromEntries(Object.entries(choixCouches).filter(([k]) => k in etat.couches)));
+    ecrireLs('carte_live_couches', Object.fromEntries(Object.entries(choixCouches).filter(([k]) => k in etat.couches)));
   }
   const economie = !!(navigator.connection && (navigator.connection.saveData || /(^|-)2g$/.test(navigator.connection.effectiveType || '')));
   if (!choixCouches && ((window.matchMedia && matchMedia('(pointer: coarse)').matches) || economie)) etat.couches.animations = false;
@@ -7455,13 +7455,13 @@ async function lireAvantQr(n, bouton) {
     const max = Math.max(r.defaut, Math.round(window.innerWidth * 0.6));
     l = Math.max(280, Math.min(max, Math.round(l)));
     document.documentElement.style.setProperty(r.var, l + 'px');
-    try { localStorage.setItem('gaulix_l_' + cle, l); } catch { /* indisponible */ }
+    try { localStorage.setItem('carte_live_l_' + cle, l); } catch { /* indisponible */ }
     if (typeof carte !== 'undefined') carte.invalidateSize();
     return l;
   };
   for (const cle of Object.keys(regles)) {
     let memo = null;
-    try { memo = Number(localStorage.getItem('gaulix_l_' + cle)); } catch { /* indisponible */ }
+    try { memo = Number(localStorage.getItem('carte_live_l_' + cle)); } catch { /* indisponible */ }
     if (memo) appliquer(cle, memo);
     const el = document.getElementById(cle);
     if (!el) continue;
@@ -7753,7 +7753,7 @@ async function debrancherModuleNav(raison, auto = false) {
 // chargement de la page et dès qu'on le branche. Meshtastic ou MeshCore est reconnu et le module prend la place de son
 // réseau ; débranché, il est libéré, et le suivant branché le remplace. Un seul onglet s'en charge (verrou du navigateur),
 // pour ne pas se disputer le port.
-const CLE_USB_AUTO = 'gaulix_usb_auto', CLE_USB_AUTO_ROLE = 'gaulix_usb_auto_role';
+const CLE_USB_AUTO = 'carte_live_usb_auto', CLE_USB_AUTO_ROLE = 'carte_live_usb_auto_role';
 const usbAuto = { actif: lireLs(CLE_USB_AUTO, true) !== false, role: lireLs(CLE_USB_AUTO_ROLE, 'principal') === 'ecoute' ? 'ecoute' : 'principal', meneur: false, file: Promise.resolve() };
 const portPrisParLaPage = (port) => moduleNav.port === port || (typeof mc !== 'undefined' && mc.nav && mc.nav.port === port);
 const usbAutoPossible = () => usbAuto.actif && usbAuto.meneur && 'serial' in navigator && window.isSecureContext && !!etat.admin && !etat.consultation && !etat.demo;
@@ -7806,7 +7806,7 @@ if ('serial' in navigator && window.isSecureContext) {
     for (let i = 0; i < 120 && !etat.config; i++) await new Promise((r) => setTimeout(r, 500)); // la page finit de démarrer
     chercherUsbAuto();
   };
-  if (navigator.locks) navigator.locks.request('gaulix-usb-auto', () => { demarrerUsbAuto(); return new Promise(() => {}); }).catch(() => {});
+  if (navigator.locks) navigator.locks.request('carte-live-usb-auto', () => { demarrerUsbAuto(); return new Promise(() => {}); }).catch(() => {});
   else demarrerUsbAuto();
 }
 window.addEventListener('beforeunload', (e) => { if (moduleNav.etat === 'relie' || moduleNav.etat === 'reconnexion') { e.preventDefault(); e.returnValue = ''; } });
@@ -8372,7 +8372,7 @@ function blocAlertesOff() {
   const feuxZone = masquee('feux') ? [] : (etat.alertes || []).filter((a) => a.type === 'feu');
   // Canaux d'envoi à la demande : dernier choix mémorisé dans ce navigateur, sinon ceux de la diffusion automatique
   const rg = r.reglages || {};
-  const choixEnv = lireLs('gaulix_canaux_envoi', null);
+  const choixEnv = lireLs('carte_live_canaux_envoi', null);
   const mcChoisi = choixEnv && (r.envoi && r.envoi.canauxMc || []).includes(choixEnv.mc) ? choixEnv.mc : choixEnv && choixEnv.mc === '' ? '' : (rg.canalMc || (r.envoi && r.envoi.canauxMc[0]));
   const mtCoche = (c) => (choixEnv ? (choixEnv.mt || []).some((x) => x.toLowerCase() === c.toLowerCase()) : (rg.canaux || []).some((x) => x.toLowerCase() === c.toLowerCase()) && !r.envoi.canauxMc.length);
   const nv = r.niveauxVigipirate || {};
@@ -8434,7 +8434,7 @@ function brancherAlertesOff() {
     b.disabled = false; b.textContent = '📡 Envoyer';
   }));
   // Mémoriser le choix des canaux d'envoi (ce navigateur)
-  const memoCanaux = () => ecrireLs('gaulix_canaux_envoi', { mc: $('#ao-env-mc') ? $('#ao-env-mc').value : '', mt: [...document.querySelectorAll('.ao-env-mt input:checked')].map((x) => x.value) });
+  const memoCanaux = () => ecrireLs('carte_live_canaux_envoi', { mc: $('#ao-env-mc') ? $('#ao-env-mc').value : '', mt: [...document.querySelectorAll('.ao-env-mt input:checked')].map((x) => x.value) });
   if ($('#ao-env-mc')) $('#ao-env-mc').onchange = memoCanaux;
   document.querySelectorAll('.ao-env-mt input').forEach((x) => (x.onchange = memoCanaux));
   document.querySelectorAll('[data-feu-env]').forEach((b) => (b.onclick = async () => {
@@ -8485,7 +8485,7 @@ const DON_MASQUE_MS = 7 * 24 * 60 * 60 * 1000; // la croix masque le bandeau une
 function rendreBandeauDonateurs() {
   let b = document.getElementById('bandeau-donateurs');
   try {
-    const masqueDepuis = Number(localStorage.getItem('gaulix_donateurs_masque'));
+    const masqueDepuis = Number(localStorage.getItem('carte_live_donateurs_masque'));
     if (masqueDepuis && Date.now() - masqueDepuis < DON_MASQUE_MS) { if (b) b.remove(); clearInterval(minuterieDon); return; }
   } catch { /* stockage indisponible : bandeau affiché quand même */ }
   if (!don.liste.length) { if (b) b.remove(); clearInterval(minuterieDon); return; }
@@ -8504,7 +8504,7 @@ function rendreBandeauDonateurs() {
   if (b.dataset.liens !== liens) {
     b.dataset.liens = liens;
     b.innerHTML = `💜 <span class="don-texte"></span>${blocLiens}<button type="button" class="fermer-bandeau" title="Masquer le mur des donateurs pendant une semaine" aria-label="Masquer le mur des donateurs pendant une semaine">✕</button>`;
-    b.querySelector('.fermer-bandeau').onclick = () => { try { localStorage.setItem('gaulix_donateurs_masque', String(Date.now())); } catch { /* ignoré */ } b.remove(); clearInterval(minuterieDon); };
+    b.querySelector('.fermer-bandeau').onclick = () => { try { localStorage.setItem('carte_live_donateurs_masque', String(Date.now())); } catch { /* ignoré */ } b.remove(); clearInterval(minuterieDon); };
   }
   afficher();
 }
