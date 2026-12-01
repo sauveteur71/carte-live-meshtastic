@@ -4911,7 +4911,7 @@ app.get('/fiche-papier', async (req, res) => {
 
   // Nœuds Meshtastic connus (vue publique : positions des particuliers arrondies, jamais de canal ni de message)
   const nomRole = (n) => `${e(n.nomLong || n.nomCourt || n.id)}${n.infrastructure ? ' <span class="relais">relais</span>' : ''}`;
-  const posTxt = (n) => (n.lat == null ? '–' : `${n.lat.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}, ${n.lon.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}`);
+  const posTxt = (n) => (n.lat == null || n.lon == null ? '–' : `${n.lat.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}, ${n.lon.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}`);
   const mt = stockage.q.noeuds.all().map((n) => reseau.vueNoeud(n, false, maintenant)).sort((a, b) => (b.dernierVu || 0) - (a.dernierVu || 0));
   const LIMITE = 400;
   const mtTronque = mt.length > LIMITE;
