@@ -4,6 +4,16 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.48.0
+
+### 📡 Carte publique : un indicateur clair de reconnexion
+- La pastille de connexion de la carte publique indique maintenant en toutes lettres quand la connexion au
+  serveur est coupée (« connexion au serveur perdue, reconnexion en cours… ») au lieu de redevenir un simple
+  point gris muet — comme le fait déjà la pastille rouge « Reconnexion… » de la carte complète. Au retour, les
+  nœuds sont rechargés automatiquement.
+- Partie de « fonctionner sans internet » (voir le wiki) : une coupure courte du serveur ne doit jamais ressembler
+  à une page morte.
+
 ## 2.47.0
 
 ### 📴 Audit : zéro appel externe au moment de l'usage

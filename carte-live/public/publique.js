@@ -501,10 +501,18 @@ setInterval(() => {
   el.hidden = pktMin.horodatages.length === 0;
   v.textContent = pktMin.horodatages.length;
 }, 1000);
+// Connexion au serveur : un indicateur clair (jamais un simple point muet) dit si la carte est en direct, en train
+// de se reconnecter (coupure de quelques secondes ou minutes, redémarrage du serveur) ou arrêtée pendant la veille
+// de l'onglet. La reconnexion est automatique et sans limite d'essais : rien à faire pour l'utilisateur.
+let coupeDepuis = 0;
 function connecterWs() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  const temoin = document.getElementById('temoin');
-  ws.onopen = () => (temoin.className = 'direct ok');
+  const temoin = document.getElementById('temoin'), texte = document.getElementById('texte-direct');
+  ws.onopen = () => {
+    temoin.className = 'direct ok';
+    texte.textContent = coupeDepuis ? 'connexion rétablie' : 'carte publique en direct';
+    if (coupeDepuis) { coupeDepuis = 0; Promise.all([rafraichirMt(), config.meshcore ? rafraichirMc() : null]).catch(() => {}); }
+  };
   ws.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
@@ -515,7 +523,12 @@ function connecterWs() {
       animerMt(m);
     } else if (m.genre === 'mc-paquet') { compterPaquet(); animerMc(m); }
   };
-  ws.onclose = () => { temoin.className = 'direct'; setTimeout(connecterWs, 5000); };
+  ws.onclose = () => {
+    temoin.className = 'direct ko';
+    coupeDepuis = coupeDepuis || Date.now();
+    texte.textContent = 'connexion au serveur perdue, reconnexion en cours…';
+    setTimeout(connecterWs, 5000);
+  };
 }
 
 demarrer().catch((e) => { document.getElementById('sous').textContent = 'Carte indisponible : ' + e.message; });
