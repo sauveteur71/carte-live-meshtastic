@@ -4,6 +4,17 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.47.0
+
+### 📴 Audit : zéro appel externe au moment de l'usage
+- Audit complet de `carte-live/public/` : toutes les bibliothèques JavaScript/CSS (Leaflet, MapLibre GL,
+  protomaps-leaflet, D3) étaient déjà auto-hébergées depuis le `node_modules` du serveur, jamais depuis un CDN,
+  et aucune police n'est téléchargée depuis Google Fonts ou ailleurs. Aucune correction de code nécessaire.
+- Nouvelle page du wiki, **Fonctionner sans internet**, qui documente ce qui ne dépend jamais d'internet une
+  fois la carte ouverte, ce qui en a encore besoin par nature (fond de carte par défaut, couches météo/radar
+  optionnelles, mur des donateurs) et comment chacun dégrade proprement, et qui documente mieux le fond de carte
+  hors ligne (PMTiles/Protomaps) déjà construit comme réponse à la dépendance internet du fond par défaut.
+
 ## 2.46.0
 
 ### 🖥️ Installation sans aucune ligne de commande, désormais aussi pour Raspberry Pi OS Trixie (cloud-init)
