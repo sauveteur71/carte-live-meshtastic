@@ -13,7 +13,7 @@ A small program (Windows, Linux, Raspberry Pi) that links to the map:
 Only the USB chips of common LoRa nodes are queried (CP210x, CH340, FTDI, ESP32-S3, nRF52, RP2040…): nothing is sent to a 3D printer or an Arduino. Options: `-ecoute` (nodes listening rather than main), `-tous-ports` (query all USB serial ports), `-sans-detection`.
 
 ## Classic installation (questions at first launch)
-1. Download the agent from the map: `/agent/agent-gaulix-windows.exe` (or the Linux and Raspberry Pi versions).
+1. Download the agent from the map: `/agent/agent-carte-live-windows.exe` (or the Linux and Raspberry Pi versions).
 2. Start it. It asks for the **server address** (port 4404, over the local network or Tailscale) and the **agents code** shown in the map (*Network › Radio nodes › Node via agent*).
 3. USB nodes are then recognised by plugging them in; `-configurer` adds a Wi-Fi node from another network.
 
@@ -24,15 +24,17 @@ The agent keeps as many connections as you want (*USB*, *Home*, *Shack*…). Eac
 
 Options: `-configurer` (add `a`, edit `m 2`, remove `r 2`, server and code `s`), `-ajouter`, `-liste`, `-demarrage-auto`, `-sans-demarrage-auto`.
 
-A Wi-Fi node reached through a VPN or a router (not on the PC's local network): add `"toujours": true` to its connection in `agent-gaulix.json`.
+A Wi-Fi node reached through a VPN or a router (not on the PC's local network): add `"toujours": true` to its connection in `agent-carte-live.json`.
+
+## Update
+Download the new version from the map and replace the old file: settings (`agent-carte-live.json`) are kept.
+
+> ℹ️ **Installation made before version 2.50**: the program and its settings used to be called `agent-gaulix*`. After updating, the agent automatically picks up an existing `agent-gaulix.json` as long as no `agent-carte-live.json` exists next to it; nothing to do by hand. Just replace the downloaded program with the new one (`agent-carte-live-*`): the systemd service or the startup shortcut, though, must be recreated once under the new name (see below).
 
 ## Local network relay (1.6)
 The agent also opens a “*PC name* · local network” session. When you type an IP address in *Connect a node* and the server can't see that network, the map asks this agent to **probe** the address (ports 4403 and 5000), then to **relay** the link.
 
 Security: the agent only accepts **private addresses of the networks the PC is connected to**, and only these two ports.
-
-## Update
-Download the new version from the map and replace the old file: settings (`agent-gaulix.json`) are kept.
 
 ## Linux / Raspberry Pi as a service
 ```ini
@@ -40,11 +42,11 @@ Download the new version from the map and replace the old file: settings (`agent
 Description=Live map agent Meshtastic
 After=network-online.target
 [Service]
-ExecStart=/opt/agent-gaulix/agent-gaulix-raspberrypi-arm64 -config /opt/agent-gaulix/agent-gaulix.json
+ExecStart=/opt/agent-carte-live/agent-carte-live-raspberrypi-arm64 -config /opt/agent-carte-live/agent-carte-live.json
 Restart=always
 [Install]
 WantedBy=multi-user.target
 ```
-`sudo systemctl enable --now agent-gaulix`, after configuring the agent once by hand.
+`sudo systemctl enable --now agent-carte-live`, after configuring the agent once by hand.
 
 > 🔒 Port 4404 must never be open to the internet: local network or VPN only.

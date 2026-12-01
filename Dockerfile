@@ -8,10 +8,10 @@ COPY agent/go.mod agent/go.sum ./
 RUN go mod download
 COPY agent/ ./
 RUN set -e; mkdir -p /out; \
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/agent-gaulix-windows.exe . ; \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/agent-gaulix-linux-amd64 . ; \
-    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /out/agent-gaulix-raspberrypi-arm64 . ; \
-    CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o /out/agent-gaulix-raspberrypi-armv7 .
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/agent-carte-live-windows.exe . ; \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/agent-carte-live-linux-amd64 . ; \
+    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /out/agent-carte-live-raspberrypi-arm64 . ; \
+    CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o /out/agent-carte-live-raspberrypi-armv7 .
 
 # 1 bis. Outil « pmtiles » (extraction du fond de carte hors ligne OpenStreetMap), compilé pour la machine visée
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS pmtiles

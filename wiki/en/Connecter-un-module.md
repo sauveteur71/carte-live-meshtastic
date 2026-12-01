@@ -28,7 +28,7 @@ To limit dropouts:
 ## USB
 **🔌 USB** button, then choose the port. First close anything already using it (app, agent, other tab). Same conditions: HTTPS, Chrome or Edge.
 
-**After that, nothing more to do**: a node allowed once is connected automatically, when the page loads and as soon as it is plugged in. Meshtastic or MeshCore companion is recognised automatically; unplugged, it is released, and the next one plugged in takes its place. Setting in *Network › Nodes*, “This PC’s node” box (“🔁 Connect this PC’s USB nodes automatically”, as main node or listening). For a PC where the page is not open, use the ready-to-use [[Agent Gaulix]].
+**After that, nothing more to do**: a node allowed once is connected automatically, when the page loads and as soon as it is plugged in. Meshtastic or MeshCore companion is recognised automatically; unplugged, it is released, and the next one plugged in takes its place. Setting in *Network › Nodes*, “This PC’s node” box (“🔁 Connect this PC’s USB nodes automatically”, as main node or listening). For a PC where the page is not open, use the ready-to-use [[Agent]].
 
 ## Server USB (node plugged into the NAS or Raspberry Pi)
 The node (Meshtastic or MeshCore USB companion) is plugged **into the machine running the map**, as with Remote Terminal for MeshCore or MeshMonitor. No browser or agent: the link is permanent and resumes by itself after a restart.
@@ -52,7 +52,7 @@ Type the address, for example `192.168.1.122`, then **Connect**. The map looks f
 
 Two cases:
 1. **The map's server can see this network**: the link is direct.
-2. **The node is on another network** (another house, another router): the map automatically goes through a PC on that network running the **[[agent|Agent Gaulix]] 1.6 or later**. Nothing to configure on the agent.
+2. **The node is on another network** (another house, another router): the map automatically goes through a PC on that network running the **[[agent|Agent]] 1.6 or later**. Nothing to configure on the agent.
 
 If neither is possible, the map explains it and suggests Bluetooth, USB or installing the agent.
 
@@ -85,7 +85,7 @@ Then:
 
 Limits:
 - From a single page, only one Bluetooth or USB node per network. The others are linked by IP address or by agent.
-- A PC acting as a local network relay ([[agent|Agent Gaulix]] 1.6) only relays one node at a time.
+- A PC acting as a local network relay ([[agent|Agent]] 1.6) only relays one node at a time.
 
 Example: the home node stays main, the companion at another house listens through its IP address, and the car's node listens over Bluetooth during a trip.
 

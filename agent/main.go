@@ -1,4 +1,4 @@
-// Agent Gaulix : relie un ou plusieurs modules Meshtastic (USB/série ou Wi-Fi) à la carte live qui tourne sur le serveur.
+// Agent : relie un ou plusieurs modules Meshtastic (USB/série ou Wi-Fi) à la carte live qui tourne sur le serveur.
 //
 // L'agent se connecte au serveur (par Tailscale ou le réseau local), se présente avec le code secret affiché
 // dans la carte (Réseau › Modules), puis attend. Quand la carte choisit ce module, le serveur envoie « OUVRIR » :
@@ -79,15 +79,24 @@ func demander(question, defaut string) string {
 	return l
 }
 
+// Nom de fichier par défaut (sans -config) : agent-carte-live.json depuis la 1.8 ; si ce fichier n'existe pas mais que
+// l'ancien nom agent-gaulix.json est présent à côté du programme, il est repris (installation déjà en place avant renommage).
 func fichierReglages(chemin string) string {
 	if chemin != "" {
 		return chemin
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "agent-gaulix.json"
+	dossier := "."
+	if exe, err := os.Executable(); err == nil {
+		dossier = filepath.Dir(exe)
 	}
-	return filepath.Join(filepath.Dir(exe), "agent-gaulix.json")
+	actuel := filepath.Join(dossier, "agent-carte-live.json")
+	ancien := filepath.Join(dossier, "agent-gaulix.json")
+	if _, err := os.Stat(actuel); err != nil {
+		if _, err2 := os.Stat(ancien); err2 == nil {
+			return ancien
+		}
+	}
+	return actuel
 }
 
 func charger(f string) Reglages {
@@ -194,7 +203,7 @@ func normaliserNom(n string) string {
 
 func configurerServeur(r *Reglages) {
 	fmt.Println()
-	fmt.Println("=== Configuration de l'agent Gaulix ===")
+	fmt.Println("=== Configuration de l'agent ===")
 	fmt.Println("Le code secret se trouve dans la carte : Réseau › Modules › « Module par agent ».")
 	for r.Serveur = demander("Adresse du serveur de la carte (Tailscale ou réseau local) et port, ex. 192.168.1.10:4404", r.Serveur); r.Serveur == ""; {
 		r.Serveur = demander("Adresse du serveur (obligatoire)", "")
@@ -321,7 +330,7 @@ func gererConnexions(r *Reglages) {
 }
 
 func main() {
-	chemin := flag.String("config", "", "fichier de réglages (par défaut agent-gaulix.json à côté du programme)")
+	chemin := flag.String("config", "", "fichier de réglages (par défaut agent-carte-live.json à côté du programme)")
 	refaire := flag.Bool("configurer", false, "gérer les connexions (ajouter, modifier, retirer) et le serveur")
 	ajouter := flag.Bool("ajouter", false, "ajouter une connexion")
 	liste := flag.Bool("liste", false, "afficher les connexions enregistrées")
@@ -336,7 +345,7 @@ func main() {
 		return
 	}
 
-	fmt.Printf("Agent Gaulix %s — relais de modules Meshtastic et MeshCore vers la carte live\n", version)
+	fmt.Printf("Agent %s — relais de modules Meshtastic et MeshCore vers la carte live\n", version)
 	f := fichierReglages(*chemin)
 	r := charger(f)
 	if *liste {
@@ -634,7 +643,16 @@ func relayerPort(cx Connexion, c net.Conn, lecteur *bufio.Reader, port string) t
 }
 
 // ---- Démarrage automatique (Windows : petit fichier dans le dossier « Démarrage » de la session) ----
+// Nom actuel du raccourci ; agent-gaulix.cmd est l'ancien nom (avant renommage), nettoyé au passage s'il traîne encore.
 func fichierDemarrage() string {
+	appdata := os.Getenv("APPDATA")
+	if appdata == "" {
+		return ""
+	}
+	return filepath.Join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "agent-carte-live.cmd")
+}
+
+func fichierDemarrageAncien() string {
 	appdata := os.Getenv("APPDATA")
 	if appdata == "" {
 		return ""
@@ -643,12 +661,15 @@ func fichierDemarrage() string {
 }
 
 func demarrageAutoActif() bool {
-	f := fichierDemarrage()
-	if f == "" {
-		return false
+	for _, f := range []string{fichierDemarrage(), fichierDemarrageAncien()} {
+		if f == "" {
+			continue
+		}
+		if _, err := os.Stat(f); err == nil {
+			return true
+		}
 	}
-	_, err := os.Stat(f)
-	return err == nil
+	return false
 }
 
 func installerDemarrageAuto() {
@@ -661,20 +682,30 @@ func installerDemarrageAuto() {
 		journal("démarrage automatique impossible (%v)", err)
 		return
 	}
-	contenu := "@echo off\r\nrem Agent Gaulix : relie les modules Meshtastic à la carte live\r\nstart \"Agent Gaulix\" /min \"" + exe + "\"\r\n"
+	contenu := "@echo off\r\nrem Agent : relie les modules Meshtastic à la carte live\r\nstart \"Agent\" /min \"" + exe + "\"\r\n"
 	if err := os.WriteFile(fichierDemarrage(), []byte(contenu), 0644); err != nil {
 		journal("démarrage automatique impossible (%v)", err)
 		return
+	}
+	if af := fichierDemarrageAncien(); af != "" {
+		_ = os.Remove(af) // ancien raccourci (avant renommage) : retiré pour ne pas lancer l'agent deux fois
 	}
 	journal("l'agent se lancera tout seul (fenêtre réduite) à chaque ouverture de session Windows. Pour l'arrêter : -sans-demarrage-auto")
 }
 
 func retirerDemarrageAuto() {
-	if f := fichierDemarrage(); f != "" {
-		if err := os.Remove(f); err == nil {
-			journal("démarrage automatique retiré")
-			return
+	retire := false
+	for _, f := range []string{fichierDemarrage(), fichierDemarrageAncien()} {
+		if f == "" {
+			continue
 		}
+		if err := os.Remove(f); err == nil {
+			retire = true
+		}
+	}
+	if retire {
+		journal("démarrage automatique retiré")
+		return
 	}
 	journal("le démarrage automatique n'était pas activé")
 }

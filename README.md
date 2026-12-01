@@ -4,11 +4,11 @@
 
 [![Dernière version](https://img.shields.io/github/v/release/sauveteur71/carte-live-meshtastic?label=derni%C3%A8re%20version)](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest)
 
-**Version actuelle : 2.49.0** — [nouveautés](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest) · [toutes les versions](https://github.com/sauveteur71/carte-live-meshtastic/releases)
+**Version actuelle : 2.50.0** — [nouveautés](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest) · [toutes les versions](https://github.com/sauveteur71/carte-live-meshtastic/releases)
 
 Carte en temps réel, supervision et **administration à distance** d'un réseau [Meshtastic](https://meshtastic.org) — et désormais [MeshCore](https://meshcore.co.uk) — local ou départemental : elle écoute votre broker MQTT et/ou un module radio, décode les paquets, garde l'historique et permet de programmer vos nœuds par LoRa.
 
-Né pour le réseau **Gaulix** en Haute-Loire (43), le programme s'installe pour n'importe quel département : tout se règle depuis l'assistant d'installation.
+Né pour un réseau mesh local en Haute-Loire (43), le programme s'installe pour n'importe quel département : tout se règle depuis l'assistant d'installation.
 
 📖 **Documentation complète : [le wiki](https://github.com/sauveteur71/carte-live-meshtastic/wiki)** (sources dans le dossier [`wiki/`](wiki/)).
 
@@ -116,7 +116,7 @@ Né pour le réseau **Gaulix** en Haute-Loire (43), le programme s'installe pour
 
 Il faut une machine allumée en permanence avec Docker : NAS Synology (Container Manager), Unraid, Raspberry Pi 4/5, serveur Linux…
 
-> **64 bits obligatoire** : processeur x86-64 ou ARM64 **et** système 64 bits. Sur Raspberry Pi, installez **Raspberry Pi OS 64 bits** (`dpkg --print-architecture` doit répondre `arm64`) ; un système 32 bits (`armhf`) ne peut pas faire tourner la carte, même sur un Pi 4 ou 5. Seul l’agent Gaulix (qui relie un module radio à la carte) existe aussi en 32 bits. Détails : [wiki › Installation](https://github.com/sauveteur71/carte-live-meshtastic/wiki/Installation).
+> **64 bits obligatoire** : processeur x86-64 ou ARM64 **et** système 64 bits. Sur Raspberry Pi, installez **Raspberry Pi OS 64 bits** (`dpkg --print-architecture` doit répondre `arm64`) ; un système 32 bits (`armhf`) ne peut pas faire tourner la carte, même sur un Pi 4 ou 5. Seul l’agent (qui relie un module radio à la carte) existe aussi en 32 bits. Détails : [wiki › Installation](https://github.com/sauveteur71/carte-live-meshtastic/wiki/Installation).
 
 ```bash
 git clone https://github.com/sauveteur71/carte-live-meshtastic.git
@@ -202,7 +202,7 @@ L'agent garde en mémoire autant de connexions que vous voulez (ex. *USB* sur `C
 
 - `-configurer` : menu pour ajouter (`a`), modifier (`m 2`), retirer (`r 2`) une connexion ou changer le serveur et le code (`s`)
 - `-ajouter` : ajouter une connexion d'un coup ; `-liste` : voir les connexions et leur état
-- module Wi-Fi joint par un VPN ou un routeur (pas sur le réseau local du PC) : ajoutez `"toujours": true` à sa connexion dans `agent-gaulix.json`
+- module Wi-Fi joint par un VPN ou un routeur (pas sur le réseau local du PC) : ajoutez `"toujours": true` à sa connexion dans `agent-carte-live.json` (`agent-gaulix.json` pour une installation faite avant la version 2.50)
 
 ### Archive PostgreSQL (facultative)
 
@@ -217,19 +217,19 @@ Les réglages d'un agent 1.3 ou antérieur sont repris automatiquement.
 ### Agent lancé automatiquement
 
 - **Windows** : à la première configuration, l'agent propose de se lancer tout seul à chaque ouverture de session (fenêtre réduite). Options : `-demarrage-auto`, `-sans-demarrage-auto`, `-configurer`, `-ajouter`, `-liste`.
-- **Linux / Raspberry Pi** : service systemd, par exemple `/etc/systemd/system/agent-gaulix.service` :
+- **Linux / Raspberry Pi** : service systemd, par exemple `/etc/systemd/system/agent-carte-live.service` :
 
 ```ini
 [Unit]
 Description=Agent carte live Meshtastic
 After=network-online.target
 [Service]
-ExecStart=/opt/agent-gaulix/agent-gaulix-raspberrypi-arm64 -config /opt/agent-gaulix/agent-gaulix.json
+ExecStart=/opt/agent-carte-live/agent-carte-live-raspberrypi-arm64 -config /opt/agent-carte-live/agent-carte-live.json
 Restart=always
 [Install]
 WantedBy=multi-user.target
 ```
-puis `sudo systemctl enable --now agent-gaulix` (configurez d'abord l'agent une fois à la main).
+puis `sudo systemctl enable --now agent-carte-live` (configurez d'abord l'agent une fois à la main).
 
 ### Accès depuis l'extérieur
 

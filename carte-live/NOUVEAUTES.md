@@ -4,6 +4,25 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.50.0
+
+### 🏷️ Retrait du nom « Gaulix » (nettoyage de nom)
+- Le nom **Gaulix** (celui du réseau mesh local d'origine en Haute-Loire) a été retiré de tout ce qui est visible :
+  README, wiki (la page *Agent Gaulix* devient **[[Agent]]**), interface (exemple d'intégration Home Assistant,
+  messages d'aide pour l'agent), et des noms de fichiers publiés : l'agent se nomme maintenant **`agent-carte-live-*`**
+  (au lieu de `agent-gaulix-*`), avec les mêmes systèmes (Windows, Linux, Raspberry Pi 64 et 32 bits, macOS).
+- **Compatibilité préservée** : le protocole entre l'agent et la carte ne dépend que du numéro de version de
+  l'agent, jamais de son nom de fichier — une carte à jour continue de fonctionner avec un agent déjà installé
+  sous l'ancien nom. L'agent lui-même reprend tout seul un fichier de réglages `agent-gaulix.json` déjà en place
+  tant qu'aucun `agent-carte-live.json` n'existe à côté (voir le wiki, page *Agent*), et nettoie l'ancien
+  raccourci de démarrage Windows (`agent-gaulix.cmd`) en installant le nouveau.
+- Les **releases GitHub déjà publiées** (ex. v2.49.0 et antérieures) gardent leurs fichiers `agent-gaulix-*` :
+  elles ne sont pas renommées rétroactivement. Seules les prochaines publications utilisent `agent-carte-live-*`.
+- Quelques noms techniques internes (cookie de session, clés de préférences gardées dans le navigateur de
+  chaque visiteur) gardent encore le préfixe `gaulix_` : les changer déconnecterait tous les administrateurs
+  actuellement connectés et effacerait les réglages déjà enregistrés par les visiteurs de chaque installation.
+  Ce point n'a pas été touché ; voir la note dans le rapport de cette tâche.
+
 ## 2.49.0
 
 ### 🖨️ Fiche papier de secours

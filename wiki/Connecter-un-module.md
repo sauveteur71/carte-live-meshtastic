@@ -28,7 +28,7 @@ Pour limiter les coupures :
 ## USB
 Bouton **🔌 USB**, puis choisissez le port. Fermez d'abord tout ce qui l'utilise déjà (appli, agent, autre onglet). Même conditions : HTTPS, Chrome ou Edge.
 
-**Ensuite, plus rien à faire** : un module autorisé une fois est relié tout seul, au chargement de la page et dès qu'on le branche. Meshtastic ou companion MeshCore est reconnu automatiquement ; débranché, il est libéré, et le suivant branché prend sa place. Réglage dans *Réseau › Modules*, cadre « Module de ce PC » (« 🔁 Relier tout seul les modules USB de ce PC », comme module principal ou en écoute). Pour un PC où la page n'est pas ouverte, utilisez l'[[Agent Gaulix]] prêt à l'emploi.
+**Ensuite, plus rien à faire** : un module autorisé une fois est relié tout seul, au chargement de la page et dès qu'on le branche. Meshtastic ou companion MeshCore est reconnu automatiquement ; débranché, il est libéré, et le suivant branché prend sa place. Réglage dans *Réseau › Modules*, cadre « Module de ce PC » (« 🔁 Relier tout seul les modules USB de ce PC », comme module principal ou en écoute). Pour un PC où la page n'est pas ouverte, utilisez l'[[Agent]] prêt à l'emploi.
 
 ## USB du serveur (module branché sur le NAS ou le Raspberry Pi)
 Le module (Meshtastic ou companion MeshCore USB) est branché **sur la machine qui fait tourner la carte**, comme avec Remote Terminal for MeshCore ou MeshMonitor. Ni navigateur ni agent : la liaison est permanente et reprend seule après un redémarrage.
@@ -52,7 +52,7 @@ Tapez l'adresse, par exemple `192.168.1.122`, puis **Connecter**. La carte cherc
 
 Deux cas :
 1. **Le serveur de la carte voit ce réseau** : la liaison est directe.
-2. **Le module est sur un autre réseau** (autre maison, autre box) : la carte passe automatiquement par un PC de ce réseau qui fait tourner l'**[[Agent Gaulix]] 1.6 ou plus**. Rien à configurer sur l'agent.
+2. **Le module est sur un autre réseau** (autre maison, autre box) : la carte passe automatiquement par un PC de ce réseau qui fait tourner l'**[[Agent]] 1.6 ou plus**. Rien à configurer sur l'agent.
 
 Si aucun des deux n'est possible, la carte l'explique et propose le Bluetooth, l'USB ou l'installation de l'agent.
 
@@ -85,7 +85,7 @@ Ensuite :
 
 Limites :
 - Depuis une même page, un seul module Bluetooth ou USB par réseau. Les autres se relient par adresse IP ou par agent.
-- Un PC qui sert de relais du réseau local ([[Agent Gaulix]] 1.6) ne relaie qu'un module à la fois.
+- Un PC qui sert de relais du réseau local ([[Agent]] 1.6) ne relaie qu'un module à la fois.
 
 Exemple : le module de Saint-Vincent reste principal, le companion de la maison est en écoute par son adresse IP, et le module de la voiture est en écoute en Bluetooth pendant un déplacement.
 

@@ -1,4 +1,4 @@
-module gaulix/agent
+module carte-live/agent
 
 go 1.25.0
 

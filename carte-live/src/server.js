@@ -1127,7 +1127,7 @@ app.post('/api/radio/agents/code', (req, res) => {
 });
 // Agent prêt à l'emploi (admin) : le programme de l'agent, avec l'adresse de cette carte et le code secret ajoutés à la
 // fin du fichier. L'agent 1.7 les y lit : aucune question au premier lancement, il relie tout seul les modules branchés.
-const AGENTS_PRETS = ['agent-gaulix-windows.exe', 'agent-gaulix-linux-amd64', 'agent-gaulix-raspberrypi-arm64', 'agent-gaulix-raspberrypi-armv7', 'agent-gaulix-macos-arm64'];
+const AGENTS_PRETS = ['agent-carte-live-windows.exe', 'agent-carte-live-linux-amd64', 'agent-carte-live-raspberrypi-arm64', 'agent-carte-live-raspberrypi-armv7', 'agent-carte-live-macos-arm64'];
 app.get('/api/agent/pret/:fichier', (req, res) => {
   if (!exigerAdmin(req, res)) return;
   const f = String(req.params.fichier || '');
@@ -1339,7 +1339,7 @@ app.post('/api/connexion/ip', async (req, res) => {
     res.status(404).json({
       erreur: `Le serveur ne voit pas ${ip} : ce module est sur un autre réseau que la carte.`,
       conseil: relais.length ? 'Le relais de ce réseau est occupé : réessayez dans un instant.'
-        : `Utilisez le Bluetooth ou l’USB depuis ce PC, ou lancez l’agent Gaulix 1.6 sur un PC de ce réseau (il sert alors de relais automatiquement).${anciens.length ? ` Agent(s) à mettre à jour : ${anciens.map((a) => `« ${a.nom} » (${a.version || '?'})`).join(', ')}.` : ''}`,
+        : `Utilisez le Bluetooth ou l’USB depuis ce PC, ou lancez l’agent 1.6 ou plus récent sur un PC de ce réseau (il sert alors de relais automatiquement).${anciens.length ? ` Agent(s) à mettre à jour : ${anciens.map((a) => `« ${a.nom} » (${a.version || '?'})`).join(', ')}.` : ''}`,
     });
   } catch (e) { res.status(400).json({ erreur: e.message }); }
 });

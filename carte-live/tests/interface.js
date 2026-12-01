@@ -1441,17 +1441,17 @@ async function essaiAgentDirect(cookie) {
     let t = ''; s2.on('data', (x) => { t += x; }); s2.on('close', () => okp(t)); s2.on('error', () => okp(t)); setTimeout(() => { s2.destroy(); okp(t); }, 5000);
   });
   if (/^ERREUR/.test(refus)) ok('agent direct avec un faux code refusé'); else ko('faux code : ' + refus);
-  const dossier = path.join(__dirname, '..', 'public', 'agent'), f = path.join(dossier, 'agent-gaulix-linux-amd64');
+  const dossier = path.join(__dirname, '..', 'public', 'agent'), f = path.join(dossier, 'agent-carte-live-linux-amd64');
   const creeDossier = !fs.existsSync(dossier);
   fs.mkdirSync(dossier, { recursive: true }); fs.writeFileSync(f, Buffer.from('\x7fELF programme factice'));
   try {
-    const r = await fetch(BASE + '/api/agent/pret/agent-gaulix-linux-amd64', { headers: entetes });
+    const r = await fetch(BASE + '/api/agent/pret/agent-carte-live-linux-amd64', { headers: entetes });
     const b = Buffer.from(await r.arrayBuffer());
     const m = b.toString('utf8').match(/\nCARTE-LIVE-AGENT(\{.*\})\n$/);
     const j = m ? JSON.parse(m[1]) : {};
     if (r.ok && b.subarray(0, 4).toString('latin1') === '\x7fELF' && j.code === ag.code && j.serveurs && j.serveurs[0] === `127.0.0.1:${ag.port}`) ok('agent prêt à l’emploi : programme intact, adresse et code ajoutés à la fin');
     else ko('agent prêt à l’emploi : ' + r.status + ' ' + JSON.stringify(j));
-    const visiteur = await fetch(BASE + '/api/agent/pret/agent-gaulix-linux-amd64');
+    const visiteur = await fetch(BASE + '/api/agent/pret/agent-carte-live-linux-amd64');
     if (visiteur.status === 401 || visiteur.status === 403) ok('agent prêt à l’emploi refusé sans compte administrateur'); else ko('agent prêt à l’emploi sans compte : HTTP ' + visiteur.status);
   } finally {
     fs.rmSync(f, { force: true });

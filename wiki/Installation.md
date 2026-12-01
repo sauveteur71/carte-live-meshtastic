@@ -528,7 +528,7 @@ Le minimum :
 
 | Variable | Rôle | Exemple |
 |---|---|---|
-| `MQTT_URL` | adresse du broker | `mqtt://mqtt.gaulix.fr:1883` |
+| `MQTT_URL` | adresse du broker | `mqtt://mqtt.exemple.fr:1883` |
 | `MQTT_UTILISATEUR` / `MQTT_MOT_DE_PASSE` | votre compte sur le broker | demandez-le à son administrateur |
 | `MQTT_RACINE` | début des sujets Meshtastic | `msh/EU_868` |
 | `CANAUX` | canaux à déchiffrer | `LongFast=AQ==;MonCanal=clé…` |
@@ -552,7 +552,7 @@ Affichage par défaut (facultatif) :
 
 Chaque visiteur peut ensuite changer de fond et de couches dans *Couches ▾*. Son choix est gardé dans son navigateur.
 
-> ⚠️ Vérifiez l'orthographe de l'adresse du broker : `mqttgaulix.fr` au lieu de `mqtt.gaulix.fr` donne une erreur `getaddrinfo ENOTFOUND` en boucle dans le journal.
+> ⚠️ Vérifiez l'orthographe de l'adresse du broker : `mqttexemple.fr` au lieu de `mqtt.exemple.fr` donne une erreur `getaddrinfo ENOTFOUND` en boucle dans le journal.
 
 **Langue du journal** : `LANGUE=en` fait sortir le journal du serveur (`docker compose logs`) en anglais ; l'interface suit, elle, la langue de chaque navigateur. Les valeurs du `.env` s'écrivent en français ou en anglais (`oui`/`yes`, `non`/`no`, `CARTE_FOND=sombre` ou `dark`, `CARTE_RESEAUX=les-deux` ou `both`, `MESHCORE_PERIMETRE=voisins` ou `neighbours`).
 
