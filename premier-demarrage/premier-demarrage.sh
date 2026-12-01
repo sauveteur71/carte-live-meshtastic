@@ -1,11 +1,14 @@
 #!/bin/sh
 # Installation automatique de la carte live au premier démarrage d'un Raspberry Pi, sans aucune commande tapée
 # par l'utilisateur. Lancé par le service systemd carte-live-premier-demarrage.service (voir le wiki, page
-# « Installation sans ligne de commande »), lui-même installé par le firstrun.sh de Raspberry Pi Imager.
+# « Installation sans ligne de commande »), lui-même installé par le mécanisme de premier démarrage de
+# Raspberry Pi Imager — firstrun.sh sur Raspberry Pi OS Bookworm, cloud-init (write_files + runcmd) sur
+# Trixie — selon celui qu'Imager a écrit pour le système choisi dans « Edit settings ».
 #
-# Ce fichier NE DOIT PAS être exécuté à la main : il est écrit par copier-coller dans firstrun.sh, qui le
-# recopie sur le système au premier démarrage (ce fichier du dépôt sert de référence, pour le tester et pour
-# garder le wiki à jour avec le même contenu).
+# Ce fichier NE DOIT PAS être exécuté à la main : il est écrit par copier-coller dans firstrun.sh ou dans
+# user-data, qui le recopie sur le système au premier démarrage (ce fichier du dépôt sert de référence, pour
+# le tester et pour garder le wiki à jour avec le même contenu, pour les deux mécanismes de livraison — voir
+# generer-bloc.sh et cloud-init/generer-bloc-cloud-init.sh).
 #
 # Logique : attend le réseau, puis réutilise install.sh tel quel (même script, même options que l'installation
 # manuelle), sans rien taper au clavier. Ne fait qu'une chose en plus : une fois la carte démarrée, écrit

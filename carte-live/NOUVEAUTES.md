@@ -4,6 +4,14 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.46.0
+
+### 🖥️ Installation sans aucune ligne de commande, désormais aussi pour Raspberry Pi OS Trixie (cloud-init)
+- **La même installation zéro terminal, désormais aussi pour Trixie** : depuis novembre 2025, Raspberry Pi OS Trixie et Raspberry Pi Imager 2.0 basculent par défaut vers **cloud-init** à la place de `firstrun.sh`. La page *Installation* du wiki propose maintenant deux parcours, depuis le même bouton « Modifier les réglages » : Bookworm (`firstrun.sh`, inchangé) et Trixie (un bloc à coller à la fin du fichier `user-data` écrit par Imager).
+- En coulisses : exactement le même script et la même unité systemd que sur Bookworm, livrés cette fois par `write_files` (dépose les deux fichiers) et `runcmd` (`systemctl enable --now`, car cloud-init ne redémarre pas toujours le Pi tout seul comme le fait `firstrun.sh`) — rien de dupliqué entre les deux mécanismes.
+- Nouveau dossier `premier-demarrage/cloud-init/` : `bloc-a-coller-user-data.yaml` (le bloc à coller) et son générateur `generer-bloc-cloud-init.sh`, construits à partir des mêmes fichiers de référence `premier-demarrage.sh`/`.service` que le parcours firstrun.sh.
+- Voir le wiki, page *Installation*, section « Sans aucune ligne de commande ».
+
 ## 2.45.0
 
 ### 🖥️ Installation sans aucune ligne de commande (Raspberry Pi)

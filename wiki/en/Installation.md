@@ -35,15 +35,24 @@ No SSH, no terminal, no command line: just flash a card, plug it in, wait, and o
 someone who is not comfortable with computers (and who does not have a Raspberry Pi handy right now: the
 "in one command" method above stays the simplest for a technical audience, on any Linux).
 
-> ⚠️ **Make sure to pick "Raspberry Pi OS Lite (64-bit)" based on Bookworm.** This method relies on
-> `firstrun.sh`, Raspberry Pi OS **Bookworm**'s first-boot mechanism. Since November 2025, Raspberry Pi OS
-> (**Trixie** release) and Raspberry Pi Imager 2.0 default to **cloud-init** instead (`user-data`/
-> `network-config`/`meta-data` files), a different mechanism where `firstrun.sh` does not exist. If Imager
-> only offers you Trixie images, look for a Bookworm image (sometimes labelled "Legacy") in the OS list, or
-> download it directly from [raspberrypi.com/software/operating-systems](https://www.raspberrypi.com/software/operating-systems/).
+Behind its **⚙️ (Edit Settings)** button, Raspberry Pi Imager writes a different file depending on the OS
+you pick — it is **the same experience** for whoever flashes the card (hostname, Wi-Fi, SSH set the same
+way); only the technical format changes, and so does which steps to follow below:
+- **Raspberry Pi OS Bookworm** (and earlier releases) writes a **`firstrun.sh`** file → follow "Raspberry
+  Pi OS Bookworm (`firstrun.sh`)" right below.
+- **Raspberry Pi OS Trixie**, the default since November 2025 with **Raspberry Pi Imager 2.0**, writes three
+  files — **`user-data`/`network-config`/`meta-data`** — in the **cloud-init** format, a different
+  mechanism where `firstrun.sh` no longer exists → follow "Raspberry Pi OS Trixie (cloud-init)" further
+  down.
+
+If you are not sure which one Imager gave you: after writing the card, reopen it in your computer's file
+explorer (it reappears under the name `bootfs` or `system-boot`) — a `firstrun.sh` file means Bookworm,
+`user-data`/`network-config`/`meta-data` files mean Trixie.
+
+#### Raspberry Pi OS Bookworm (`firstrun.sh`)
 
 1. **Download [Raspberry Pi Imager](https://www.raspberrypi.com/software/)** (Windows, macOS, Linux) and open it.
-2. **Choose the device** (Raspberry Pi 4 or 5), then as the OS **Raspberry Pi OS Lite (64-bit)** (under *Other specific-purpose OS*), then the SD card (or USB SSD) to write to.
+2. **Choose the device** (Raspberry Pi 4 or 5), then as the OS **Raspberry Pi OS Lite (64-bit), based on Bookworm** (under *Other specific-purpose OS*; if Imager only offers you Trixie images, look for a Bookworm image, sometimes labelled "Legacy", in the OS list, or download it directly from [raspberrypi.com/software/operating-systems](https://www.raspberrypi.com/software/operating-systems/) — otherwise, skip to "Raspberry Pi OS Trixie (cloud-init)" further down), then the SD card (or USB SSD) to write to.
 3. Click **⚙️ (Edit Settings)** before writing:
    - **Hostname**: pick a simple one, for example `carte-live` (you will then open `http://carte-live.local:8095`).
    - **Wi-Fi**: fill in the network name and password if the Pi is not wired by network cable.
@@ -260,7 +269,247 @@ This block does one thing only: it installs a small service that starts **after*
 
 **Security**: this mechanism publishes nothing on the internet. The service it installs only runs `install.sh` locally (same logic, same defaults as the one-command install); the temporary web page on port 80 shows only an address, nothing personal, and stops itself after 6 hours.
 
-> How it works: this block relies on `firstrun.sh`, Raspberry Pi Imager's official first-boot script (Raspberry Pi OS **Bookworm and newer**) generated when you use "Edit Settings". It writes a **systemd** service (`carte-live-premier-demarrage.service`) that waits for the network to be ready, then runs `install.sh` as-is. The reference files (`premier-demarrage.sh`, `.service`) are in the [`premier-demarrage/`](https://github.com/sauveteur71/carte-live-meshtastic/tree/main/premier-demarrage) folder of the repository. The script itself stays in French, like `install.sh`, since this is the French edition of the project; the world (English) edition has its own English version, see [its wiki](https://github.com/sauveteur71/live-mesh-map-world/wiki/Installation).
+> How it works: this block relies on `firstrun.sh`, Raspberry Pi Imager's official first-boot script for Raspberry Pi OS **Bookworm** (and earlier releases) generated when you use "Edit Settings". It writes a **systemd** service (`carte-live-premier-demarrage.service`) that waits for the network to be ready, then runs `install.sh` as-is. The reference files (`premier-demarrage.sh`, `.service`, `generer-bloc.sh`) are in the [`premier-demarrage/`](https://github.com/sauveteur71/carte-live-meshtastic/tree/main/premier-demarrage) folder of the repository. The script itself stays in French, like `install.sh`, since this is the French edition of the project; the world (English) edition has its own English version, see [its wiki](https://github.com/sauveteur71/live-mesh-map-world/wiki/Installation).
+
+#### Raspberry Pi OS Trixie (cloud-init)
+
+Since November 2025, Raspberry Pi OS **Trixie** and **Raspberry Pi Imager 2.0** default to **cloud-init**
+instead of `firstrun.sh` for the first boot — a standard mechanism (the same one Ubuntu and Debian cloud
+images use), with exactly the same **⚙️ (Edit Settings)** button and the same experience for whoever flashes
+the card: only the technical format written to the card changes.
+
+1. **Download [Raspberry Pi Imager](https://www.raspberrypi.com/software/)** (Windows, macOS, Linux) and open it.
+2. **Choose the device** (Raspberry Pi 4 or 5), then as the OS **Raspberry Pi OS Lite (64-bit)** (under *Other specific-purpose OS*), then the SD card (or USB SSD) to write to.
+3. Click **⚙️ (Edit Settings)** before writing: the same settings as above (**Hostname**, for example `carte-live`; **Wi-Fi** if not wired by cable; **SSH** optional). Confirm, then click **Write**. Let Imager finish (writing, then verification).
+4. Once writing is done, **reopen the card in your computer's file explorer** (it reappears under the name `bootfs` or `system-boot`). This time you will find **three files**: `user-data`, `network-config` and `meta-data` — it is **`user-data`** that Raspberry Pi Imager filled in with the hostname, Wi-Fi and SSH from step 3 (`network-config` and `meta-data` need no change — leave them alone).
+5. **Open `user-data` with a plain text editor** (Notepad on Windows, TextEdit in plain-text mode on macOS — never Word). It is a **YAML** file that starts with the line `#cloud-config`: do not touch that first line, nor any of the settings Imager already wrote (hostname, user, Wi-Fi…). **Go to the very end of the file and paste the block below**, starting at column zero (no indentation), as two new top-level settings. Save (keeping the name `user-data`, with no `.txt` or `.yaml` extension).
+
+<details>
+<summary>📋 Block to paste at the end of <code>user-data</code></summary>
+
+```yaml
+# --- Carte live : installation automatique (à coller à la fin de user-data, voir le wiki) ---
+# À coller comme nouvelles clés, sans indentation, après la dernière ligne de votre fichier user-data
+# (celui que Raspberry Pi Imager a écrit sur la partition de boot — gardez sa première ligne
+# « #cloud-config » et ses clés existantes telles quelles). Si votre fichier a déjà une clé
+# « write_files: » ou « runcmd: » (rare, seulement si vous l'aviez déjà personnalisé avant), ajoutez
+# ces entrées aux listes existantes plutôt que de coller les clés une seconde fois — une clé de
+# premier niveau en double est un YAML invalide.
+write_files:
+  - path: /usr/local/sbin/carte-live-premier-demarrage.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/bin/sh
+      # Installation automatique de la carte live au premier démarrage d'un Raspberry Pi, sans aucune commande tapée
+      # par l'utilisateur. Lancé par le service systemd carte-live-premier-demarrage.service (voir le wiki, page
+      # « Installation sans ligne de commande »), lui-même installé par le mécanisme de premier démarrage de
+      # Raspberry Pi Imager — firstrun.sh sur Raspberry Pi OS Bookworm, cloud-init (write_files + runcmd) sur
+      # Trixie — selon celui qu'Imager a écrit pour le système choisi dans « Edit settings ».
+      #
+      # Ce fichier NE DOIT PAS être exécuté à la main : il est écrit par copier-coller dans firstrun.sh ou dans
+      # user-data, qui le recopie sur le système au premier démarrage (ce fichier du dépôt sert de référence, pour
+      # le tester et pour garder le wiki à jour avec le même contenu, pour les deux mécanismes de livraison — voir
+      # generer-bloc.sh et cloud-init/generer-bloc-cloud-init.sh).
+      #
+      # Logique : attend le réseau, puis réutilise install.sh tel quel (même script, même options que l'installation
+      # manuelle), sans rien taper au clavier. Ne fait qu'une chose en plus : une fois la carte démarrée, écrit
+      # l'adresse à ouvrir à un endroit que l'utilisateur peut trouver sans terminal (fichier sur la carte SD, et
+      # petite page web temporaire sur le port 80).
+      set -u
+
+      BOOT=/boot/firmware
+      PRET="$BOOT/CARTE-LIVE-PRET.txt"
+      ERREUR_FICHIER="$BOOT/CARTE-LIVE-ERREUR.txt"
+      ESSAIS_FICHIER=/var/lib/carte-live-premier-demarrage.essais
+      JOURNAL=/var/log/carte-live-premier-demarrage.log
+      DEPOT="https://raw.githubusercontent.com/sauveteur71/carte-live-meshtastic/main"
+      UNITE=carte-live-premier-demarrage.service
+
+      log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$JOURNAL" 2>/dev/null || true; }
+
+      # Déjà fait : par sécurité, en plus du ConditionPathExists de l'unité systemd (qui évite normalement de
+      # relancer ce script).
+      if [ -f "$PRET" ]; then
+        systemctl disable "$UNITE" > /dev/null 2>&1 || true
+        exit 0
+      fi
+
+      # Nombre d'essais : abandon après 5 démarrages ratés, pour ne pas boucler indéfiniment à chaque redémarrage
+      # si le réseau ou le dépôt GitHub reste injoignable (Wi-Fi mal renseigné, pas de câble branché…).
+      essais=$(cat "$ESSAIS_FICHIER" 2>/dev/null || echo 0)
+      case "$essais" in ''|*[!0-9]*) essais=0 ;; esac
+      essais=$((essais + 1))
+      echo "$essais" > "$ESSAIS_FICHIER" 2>/dev/null || true
+
+      if [ "$essais" -gt 5 ]; then
+        log "Abandon après $essais tentatives."
+        {
+          echo "La carte live n'a pas pu s'installer toute seule après plusieurs redémarrages."
+          echo "Branchez un écran et un clavier (ou connectez-vous en SSH si vous l'avez activé dans Raspberry Pi"
+          echo "Imager) pour comprendre pourquoi : le journal est dans $JOURNAL"
+          echo "Cause la plus probable : pas de réseau (Wi-Fi mal renseigné dans Raspberry Pi Imager, ou pas de"
+          echo "câble réseau branché)."
+        } > "$ERREUR_FICHIER" 2>/dev/null || true
+        systemctl disable "$UNITE" > /dev/null 2>&1 || true
+        exit 0
+      fi
+
+      log "Tentative $essais/5 : attente du réseau…"
+
+      # Attente du réseau, jusqu'à 5 minutes : le Wi-Fi mis en place par firstrun.sh peut mettre quelques secondes
+      # à s'associer après le démarrage, même si network-online.target est déjà atteint.
+      i=0
+      while ! curl -fsS --max-time 5 https://raw.githubusercontent.com > /dev/null 2>&1; do
+        i=$((i + 1))
+        if [ "$i" -gt 60 ]; then
+          log "Pas de réseau après 5 minutes, nouvel essai au prochain démarrage."
+          exit 1
+        fi
+        sleep 5
+      done
+      log "Réseau disponible."
+
+      # curl est nécessaire pour install.sh ; presque toujours déjà présent sur Raspberry Pi OS Lite. On complète
+      # si besoin (sans toucher au reste du système).
+      if ! command -v curl > /dev/null 2>&1; then
+        log "curl absent : installation…"
+        if ! (apt-get update -qq && apt-get install -y -qq curl ca-certificates) >> "$JOURNAL" 2>&1; then
+          log "Impossible d'installer curl, nouvel essai au prochain démarrage."
+          exit 1
+        fi
+      fi
+
+      # Installation de la carte : on réutilise install.sh tel quel (même script que pour une installation manuelle,
+      # pas de copie séparée à maintenir). Sans /dev/tty, ses questions reçoivent une réponse vide, ce qui vaut
+      # « oui » partout sauf si on répond explicitement « non » : il s'exécute donc seul, sans rien demander.
+      log "Lancement de l'installation (install.sh)…"
+      if ! curl -fsSL "$DEPOT/install.sh" 2>> "$JOURNAL" | MISE_A_JOUR=oui CARTE_PORT=8095 sh >> "$JOURNAL" 2>&1; then
+        log "install.sh a échoué (tentative $essais/5), nouvel essai au prochain démarrage."
+        exit 1
+      fi
+      log "Carte installée et démarrée."
+
+      # Adresse(s) à afficher
+      IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+      NOM=$(hostname 2>/dev/null || echo raspberrypi)
+      MSG="Carte live prête !
+
+      Ouvrez un navigateur, sur un téléphone, une tablette ou un ordinateur connecté au même réseau que ce
+      Raspberry Pi, à l'une de ces adresses :
+
+        http://${NOM}.local:8095
+        http://${IP:-adresse-IP-inconnue}:8095
+
+      (la première adresse, en « .local », ne fonctionne pas toujours sur Windows sans Bonjour installé : utilisez
+      alors la deuxième, l'adresse IP ; elle peut aussi changer si vous redémarrez votre box.)
+
+      L'assistant qui s'affiche crée le compte administrateur, puis règle le département et le réseau
+      Meshtastic/MeshCore à suivre.
+
+      Cette page web (port 80) disparaît au bout de 6 heures ; le fichier CARTE-LIVE-PRET.txt, lui, reste lisible en
+      rebranchant cette carte SD sur un ordinateur."
+
+      printf '%s\n' "$MSG" > "$PRET" 2>/dev/null || true
+      # Petite page HTML, pour qui préfère un double-clic à un fichier texte
+      {
+        echo '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Carte live prête</title>'
+        printf '<body style="font-family:sans-serif;max-width:40em;margin:3em auto;padding:0 1em"><pre style="white-space:pre-wrap">'
+        printf '%s' "$MSG" | sed 's/&/\&amp;/g; s/</\&lt;/g'
+        echo '</pre></body></html>'
+      } > "$BOOT/carte-live-prete.html" 2>/dev/null || true
+      rm -f "$ERREUR_FICHIER" 2>/dev/null || true
+
+      # Petit serveur web temporaire sur le port 80 (pour qui ne peut pas, ou ne veut pas, rebrancher la carte SD) :
+      # affiche la même adresse, en clair, rien d'autre. Lancé dans sa propre unité systemd transitoire (via
+      # systemd-run) pour qu'il survive à la fin de ce service, et s'arrête tout seul au bout de 6 heures.
+      mkdir -p /run/carte-live-statut 2>/dev/null || true
+      cp "$BOOT/carte-live-prete.html" /run/carte-live-statut/index.html 2>/dev/null \
+        || printf '%s' "$MSG" > /run/carte-live-statut/index.html 2>/dev/null || true
+
+      cat > /usr/local/sbin/carte-live-statut.sh <<'EOF'
+      #!/bin/sh
+      # Sert la page d'accueil temporaire sur le port 80. Lancé par premier-demarrage.sh via systemd-run ;
+      # s'arrête tout seul au bout de 6 heures (timeout). Ne fait rien de sensible : juste le texte déjà écrit
+      # dans /run/carte-live-statut/index.html (adresse IP et URL de la carte, aucune donnée personnelle).
+      set -eu
+      cd /run/carte-live-statut
+      if command -v busybox > /dev/null 2>&1 && busybox httpd --help 2>&1 | grep -q -- '-p'; then
+        exec timeout 6h busybox httpd -f -p 80 -h /run/carte-live-statut
+      elif command -v python3 > /dev/null 2>&1; then
+        exec timeout 6h python3 -m http.server 80
+      else
+        echo "Ni busybox httpd ni python3 : pas de page d'accueil temporaire possible." >&2
+        exit 1
+      fi
+      EOF
+      chmod +x /usr/local/sbin/carte-live-statut.sh
+
+      if systemd-run --unit=carte-live-statut \
+          --description="Page d'accueil temporaire de la carte live (6h)" \
+          /usr/local/sbin/carte-live-statut.sh >> "$JOURNAL" 2>&1
+      then
+        log "Page d'accueil temporaire lancée (port 80, 6 heures)."
+      else
+        log "Impossible de lancer la page d'accueil temporaire (reste le fichier sur la carte SD)."
+      fi
+
+      rm -f "$ESSAIS_FICHIER" 2>/dev/null || true
+      systemctl disable "$UNITE" > /dev/null 2>&1 || true
+      log "Terminé."
+      exit 0
+  - path: /etc/systemd/system/carte-live-premier-demarrage.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      # Unité systemd installée par le mécanisme de premier démarrage de Raspberry Pi Imager (firstrun.sh sur
+      # Bookworm, write_files de cloud-init sur Trixie — voir le wiki, page « Installation sans ligne de commande »).
+      # Lance premier-demarrage.sh dès que le réseau est prêt — après le redémarrage automatique de firstrun.sh sur
+      # Bookworm, ou démarré directement par le runcmd de cloud-init (« enable --now ») sur Trixie, qui ne redémarre
+      # pas toujours tout seul. Ne se relance pas une fois la carte installée (ConditionPathExists).
+      [Unit]
+      Description=Carte live : installation automatique au premier démarrage
+      Wants=network-online.target
+      After=network-online.target
+      ConditionPathExists=!/boot/firmware/CARTE-LIVE-PRET.txt
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/carte-live-premier-demarrage.sh
+      TimeoutStartSec=0
+      StandardOutput=append:/var/log/carte-live-premier-demarrage.log
+      StandardError=append:/var/log/carte-live-premier-demarrage.log
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now carte-live-premier-demarrage.service
+# --- fin du bloc à coller ---
+```
+
+</details>
+
+This block does exactly the same thing as the Bookworm one above, with the two cloud-init directives meant
+for it: `write_files` drops the same two files — the script and its **systemd** service, character-for-
+character identical to the ones used on Bookworm, nothing to maintain twice — and `runcmd` enables the
+service and **starts it right away** (`enable --now`): unlike `firstrun.sh`, cloud-init does not always
+reboot the Pi on its own after the first boot, so the service must not wait for a reboot that might never
+come on its own.
+
+6. **Eject the card properly**, insert it into the Raspberry Pi, plug in power (and a network cable if there is no Wi-Fi).
+7. **Wait**: cloud-init applies the settings (hostname, Wi-Fi, SSH) on first boot, then installing Docker and downloading the images takes from a few minutes to about ten, depending on the connection. Nothing to watch for — that is exactly the point of not having anything to type.
+8. **Open a browser** on a phone, tablet or computer on the **same network**, at `http://<hostname>.local:8095` (for example `http://carte-live.local:8095`). If that address does not answer (some versions of Windows need [Bonjour](https://support.apple.com/en-us/106380) for ".local" addresses):
+   - try `http://<hostname>.local` **without** the port: a small temporary web page (6 hours) shows the exact address to open there, with its IP address;
+   - or find the Pi's IP address in your internet router's admin page (list of connected devices);
+   - or, as a last resort, plug the SD card back into a computer: a file named **`CARTE-LIVE-PRET.txt`** is written to the `bootfs` partition, with the address to open.
+9. From here it is the same as the one-command install: the **setup wizard** appears in the browser and creates the admin account, sets the area and the Meshtastic/MeshCore network (see [3. The setup wizard](#3-the-setup-wizard) below).
+
+**On failure** (wrong Wi-Fi details, no cable plugged in): the service retries on every reboot, up to 5 times, then writes a `CARTE-LIVE-ERREUR.txt` file to the `bootfs` partition explaining the likely cause. A screen and keyboard (or the SSH enabled in step 3) then let you check the log: `cat /var/log/carte-live-premier-demarrage.log`.
+
+**Security**: this mechanism publishes nothing on the internet. The service it installs only runs `install.sh` locally (same logic, same defaults as the one-command install); the temporary web page on port 80 shows only an address, nothing personal, and stops itself after 6 hours.
+
+> How it works: this block relies on **cloud-init**, the standard first-boot mechanism that Raspberry Pi OS **Trixie** and **Raspberry Pi Imager 2.0** default to since November 2025, instead of `firstrun.sh` (still available from the same "Edit Settings" button, see "Raspberry Pi OS Bookworm" above). The `write_files` directive drops the same two files as on Bookworm (the script and its **systemd** service), then `runcmd` enables them and starts them right away (`systemctl enable --now`). The reference files (`premier-demarrage.sh`, `.service`, the `user-data` block and its `generer-bloc-cloud-init.sh` generator) are in the [`premier-demarrage/cloud-init/`](https://github.com/sauveteur71/carte-live-meshtastic/tree/main/premier-demarrage/cloud-init) folder of the repository. The script itself stays in French, like `install.sh`, since this is the French edition of the project.
 
 ### By hand
 ```bash

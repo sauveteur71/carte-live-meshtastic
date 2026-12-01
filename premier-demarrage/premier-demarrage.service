@@ -1,6 +1,8 @@
-# Unité systemd installée par le firstrun.sh de Raspberry Pi Imager (voir le wiki, page
-# « Installation sans ligne de commande »). Lance premier-demarrage.sh après le redémarrage automatique de
-# firstrun.sh, dès que le réseau est prêt. Ne se relance pas une fois la carte installée (ConditionPathExists).
+# Unité systemd installée par le mécanisme de premier démarrage de Raspberry Pi Imager (firstrun.sh sur
+# Bookworm, write_files de cloud-init sur Trixie — voir le wiki, page « Installation sans ligne de commande »).
+# Lance premier-demarrage.sh dès que le réseau est prêt — après le redémarrage automatique de firstrun.sh sur
+# Bookworm, ou démarré directement par le runcmd de cloud-init (« enable --now ») sur Trixie, qui ne redémarre
+# pas toujours tout seul. Ne se relance pas une fois la carte installée (ConditionPathExists).
 [Unit]
 Description=Carte live : installation automatique au premier démarrage
 Wants=network-online.target

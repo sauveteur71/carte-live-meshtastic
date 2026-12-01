@@ -5,11 +5,14 @@ cat > /usr/local/sbin/carte-live-premier-demarrage.sh <<'BLOC_SCRIPT_CARTE_LIVE'
 #!/bin/sh
 # Installation automatique de la carte live au premier démarrage d'un Raspberry Pi, sans aucune commande tapée
 # par l'utilisateur. Lancé par le service systemd carte-live-premier-demarrage.service (voir le wiki, page
-# « Installation sans ligne de commande »), lui-même installé par le firstrun.sh de Raspberry Pi Imager.
+# « Installation sans ligne de commande »), lui-même installé par le mécanisme de premier démarrage de
+# Raspberry Pi Imager — firstrun.sh sur Raspberry Pi OS Bookworm, cloud-init (write_files + runcmd) sur
+# Trixie — selon celui qu'Imager a écrit pour le système choisi dans « Edit settings ».
 #
-# Ce fichier NE DOIT PAS être exécuté à la main : il est écrit par copier-coller dans firstrun.sh, qui le
-# recopie sur le système au premier démarrage (ce fichier du dépôt sert de référence, pour le tester et pour
-# garder le wiki à jour avec le même contenu).
+# Ce fichier NE DOIT PAS être exécuté à la main : il est écrit par copier-coller dans firstrun.sh ou dans
+# user-data, qui le recopie sur le système au premier démarrage (ce fichier du dépôt sert de référence, pour
+# le tester et pour garder le wiki à jour avec le même contenu, pour les deux mécanismes de livraison — voir
+# generer-bloc.sh et cloud-init/generer-bloc-cloud-init.sh).
 #
 # Logique : attend le réseau, puis réutilise install.sh tel quel (même script, même options que l'installation
 # manuelle), sans rien taper au clavier. Ne fait qu'une chose en plus : une fois la carte démarrée, écrit
@@ -161,9 +164,11 @@ BLOC_SCRIPT_CARTE_LIVE
 chmod +x /usr/local/sbin/carte-live-premier-demarrage.sh
 
 cat > /etc/systemd/system/carte-live-premier-demarrage.service <<'BLOC_UNITE_CARTE_LIVE'
-# Unité systemd installée par le firstrun.sh de Raspberry Pi Imager (voir le wiki, page
-# « Installation sans ligne de commande »). Lance premier-demarrage.sh après le redémarrage automatique de
-# firstrun.sh, dès que le réseau est prêt. Ne se relance pas une fois la carte installée (ConditionPathExists).
+# Unité systemd installée par le mécanisme de premier démarrage de Raspberry Pi Imager (firstrun.sh sur
+# Bookworm, write_files de cloud-init sur Trixie — voir le wiki, page « Installation sans ligne de commande »).
+# Lance premier-demarrage.sh dès que le réseau est prêt — après le redémarrage automatique de firstrun.sh sur
+# Bookworm, ou démarré directement par le runcmd de cloud-init (« enable --now ») sur Trixie, qui ne redémarre
+# pas toujours tout seul. Ne se relance pas une fois la carte installée (ConditionPathExists).
 [Unit]
 Description=Carte live : installation automatique au premier démarrage
 Wants=network-online.target
