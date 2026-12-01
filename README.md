@@ -4,7 +4,7 @@
 
 [![Dernière version](https://img.shields.io/github/v/release/sauveteur71/carte-live-meshtastic?label=derni%C3%A8re%20version)](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest)
 
-**Version actuelle : 2.44.0** — [nouveautés](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest) · [toutes les versions](https://github.com/sauveteur71/carte-live-meshtastic/releases)
+**Version actuelle : 2.45.0** — [nouveautés](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest) · [toutes les versions](https://github.com/sauveteur71/carte-live-meshtastic/releases)
 
 Carte en temps réel, supervision et **administration à distance** d'un réseau [Meshtastic](https://meshtastic.org) — et désormais [MeshCore](https://meshcore.co.uk) — local ou départemental : elle écoute votre broker MQTT et/ou un module radio, décode les paquets, garde l'historique et permet de programmer vos nœuds par LoRa.
 
@@ -25,7 +25,7 @@ Né pour le réseau **Gaulix** en Haute-Loire (43), le programme s'installe pour
 ---
 
 
-**Installation en une commande** (Linux) : `curl -fsSL https://raw.githubusercontent.com/sauveteur71/carte-live-meshtastic/main/install.sh | sudo sh`, puis tout se règle dans la carte (voir le wiki, page Installation).
+**Installation en une commande** (Linux) : `curl -fsSL https://raw.githubusercontent.com/sauveteur71/carte-live-meshtastic/main/install.sh | sudo sh`, puis tout se règle dans la carte (voir le wiki, page Installation). **Sans aucune ligne de commande** (Raspberry Pi, mairie, association, particulier non technique) : flasher avec Raspberry Pi Imager, coller un petit bloc dans `firstrun.sh`, brancher, patienter, ouvrir un navigateur — voir le wiki, page Installation, section « Sans aucune ligne de commande ».
 ## Ce qu'il fait
 
 **Carte et supervision**

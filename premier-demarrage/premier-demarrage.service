@@ -1,0 +1,18 @@
+# Unité systemd installée par le firstrun.sh de Raspberry Pi Imager (voir le wiki, page
+# « Installation sans ligne de commande »). Lance premier-demarrage.sh après le redémarrage automatique de
+# firstrun.sh, dès que le réseau est prêt. Ne se relance pas une fois la carte installée (ConditionPathExists).
+[Unit]
+Description=Carte live : installation automatique au premier démarrage
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/boot/firmware/CARTE-LIVE-PRET.txt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/carte-live-premier-demarrage.sh
+TimeoutStartSec=0
+StandardOutput=append:/var/log/carte-live-premier-demarrage.log
+StandardError=append:/var/log/carte-live-premier-demarrage.log
+
+[Install]
+WantedBy=multi-user.target

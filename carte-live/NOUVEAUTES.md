@@ -4,6 +4,13 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.45.0
+
+### 🖥️ Installation sans aucune ligne de commande (Raspberry Pi)
+- **Nouvelle façon d'installer la carte sur Raspberry Pi, zéro terminal, zéro SSH** : flasher avec Raspberry Pi Imager (réglages du Wi-Fi et du nom d'hôte dans l'appli, comme avant), coller un petit bloc de texte dans le fichier `firstrun.sh` généré par Imager sur la carte, brancher le Pi, patienter, puis ouvrir un navigateur. Pensé pour une mairie, une association ou un particulier non technique.
+- En coulisses : un service s'installe au premier démarrage et relance simplement `install.sh` (même script, mêmes réglages par défaut que l'installation en une commande, inchangée) sans rien demander, puis écrit l'adresse à ouvrir sur la partition de boot (`CARTE-LIVE-PRET.txt`) et l'affiche aussi 6 heures sur une petite page web (port 80).
+- Voir le wiki, page *Installation*, section « Sans aucune ligne de commande ».
+
 ## 2.42.0
 
 - `/api/public/rejoindre` : annuaire public des canaux de référence — route CORS, format stable, pour qu'un site tiers (annuaire, site vitrine) affiche le lien et le QR du ou des canaux de référence publiés par l'administrateur sur la page « Rejoindre le réseau ».
