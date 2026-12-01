@@ -68,3 +68,52 @@ A **single *Channel* menu** at the top of the tab is used to read and write: the
 The *Channel* menu also lists the other network's channels (**MeshCore** group in Meshtastic messages, **Meshtastic** group in MeshCore messages): choosing one takes you there directly.
 
 **✉️ My direct messages** only keeps direct messages sent or received by your nodes (main node and listening nodes linked to the map), not those exchanged between other nodes.
+
+## 📣 Beacon messages (community support in a crisis)
+Built for a non-ham volunteer who doesn't know how to write a technical message: a list of short, ready-made
+messages, sent on a channel with one click, no keyboard needed.
+
+- **Messages tab, "📣 Beacon messages" block** (any signed-in account, not just an administrator): pick the
+  sending channel from the menu, then click a beacon message ("🆘 Evacuation needed", "🚑 Medical help needed
+  (injury)", "💧 Drinking water available", "🚧 Road blocked here", "🏠 Shelter / meeting point here", "✅ All
+  clear here", "🔋 Need supplies or power"…). The message is sent right away on the chosen channel, with its
+  pictogram so it can be understood without reading the text (useful across a language barrier too).
+- Each button locks for 15 seconds after a send (per account): keeps a reflex double-click from flooding the
+  radio channel (a send always goes out over LoRa, under the 868 MHz regulated duty cycle).
+- **✏️ Manage** (manager or administrator): add your own beacon messages (text, pictogram, an "Alert" box), edit
+  or remove the ones you added. Built-in beacon messages (greyed out in the list) can't be removed, so the base
+  set always stays available.
+- A beacon message with **"Alert"** checked is sent with the 🆘 marker in front of the text (see below): keep
+  this for messages that truly call for a reaction (evacuation, medical help, danger), not an informational one.
+
+## 🆘 Alert messages shown first
+A message recognised as an alert is moved to the top of the message list and shown in an always-visible banner
+at the top of the *Messages* tab, **whatever channel it came from**: an alert received on a channel you aren't
+looking at shouldn't go unnoticed.
+
+A message is recognised as an alert when any of these is true (settings under *Advanced settings*, or directly
+in `alertes-messages.json`):
+1. **Explicit 🆘 marker** at the very start of the message (added automatically by an "Alert" beacon message, or
+   by hand with the **"🆘 Mark as alert"** box on the free-text send form, administrator);
+2. **Dedicated channel**: channels already set up to broadcast official alerts (weather watch, France's
+   Vigipirate… see the *Official alerts* page) count as alert channels for any message on them, not only ones
+   sent by the map;
+3. **Keyword as the very first word** of the message, accents and case ignored (by default: SOS, emergency,
+   help, danger, evacuate, mayday — an editable list). Deliberately limited to the first word: mentioning
+   "emergency" in the middle of an ordinary sentence triggers nothing.
+
+This isn't a scientific detection, only a reasonable and adjustable criterion: a wrongly-classed message still
+reads normally in its channel.
+
+## 🔋 Node "remaining autonomy" badge
+On the record of a battery-powered node (not mains-powered), a badge gives a **rough order of magnitude** of how
+many days until the battery runs out, from telemetry the node already reports (battery level):
+- **🔋☀️ stable autonomy**: the battery level is flat or rising over the last few days (a solar panel, if any,
+  keeps up with or beats consumption): no countdown as long as recent sunlight keeps up;
+- **🔋 ≈ N d of autonomy**: the level is falling on average; estimate = current battery ÷ average daily loss (a
+  simple linear regression over the last 7 days of telemetry), capped at one year;
+- **🔋 autonomy ?**: not enough recent readings (fewer than 4, or less than 12 h apart) to say.
+
+The calculation doesn't model future sunlight: a node going from full sun to several foggy days will see its
+badge worsen afterwards, not beforehand. It's a rough guide for a volunteer who needs to know whether a relay
+will hold, not an engineer's precise measurement.

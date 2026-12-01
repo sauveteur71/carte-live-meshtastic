@@ -1404,12 +1404,15 @@ async function preparerEnvoi(dest) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = f.vers.value;
-    const corps = { texte: f.texte.value };
+    // Marquage explicite d'alerte (voir alertes-messages.js) : le marqueur 🆘 part devant le texte, une seule
+    // fois même si l'opérateur l'a aussi tapé à la main.
+    const texte = (f.alerte && f.alerte.checked ? '🆘 ' : '') + f.texte.value.replace(/^\s*🆘\s*/, '');
+    const corps = { texte };
     if (v.startsWith('d')) corps.dest = Number(v.slice(1)); else corps.canal = Number(v.slice(1));
     const r$ = $('#retour-envoi');
     try {
       const r = await postJson('/api/envoi', corps);
-      f.texte.value = ''; maj();
+      f.texte.value = ''; if (f.alerte) f.alerte.checked = false; maj();
       r$.textContent = corps.dest != null ? 'Envoyé… en attente de l’accusé du destinataire' : 'Envoyé… en attente d’un relais';
       suivreEnvoi(r.id, corps.dest != null);
       setTimeout(chargerMessages, 800);
@@ -2483,8 +2486,88 @@ function insererPosition(zone, lat, lon) {
   zone.dispatchEvent(new Event('input'));
   zone.focus();
 }
+// ---- Messages-balises : un clic pour envoyer un message tout prêt, pensé pour un bénévole non-radioamateur ----
+// (résilience / aide à la population). Visible à tout compte connecté, pas seulement un administrateur : c'est
+// la différence avec le formulaire libre « Envoyer » ci-dessous, réservé aux administrateurs (voir preparerEnvoi).
+let balisesInfo = null; // { balises, canaux, connecte }
+let balisesCanalChoisi = '';
+async function chargerBalises() {
+  if (!etat.membre) return;
+  try { balisesInfo = await api('/api/balises'); } catch { return; }
+  rendreBalises();
+}
+function rendreBalises() {
+  const z = $('#balises-rapides');
+  if (!z || !balisesInfo) return;
+  z.hidden = false;
+  if (!balisesInfo.canaux.length) { z.innerHTML = '<div class="vide">Aucun module radio relié à la carte : pas d’envoi de balise possible pour l’instant.</div>'; return; }
+  if (!balisesCanalChoisi || !balisesInfo.canaux.some((c) => memeCanal(c.nom, balisesCanalChoisi))) balisesCanalChoisi = balisesInfo.canaux[0].nom;
+  z.innerHTML = `<div class="balises-entete">📣 Messages-balises <label>sur <select id="balises-canal" aria-label="Canal d’envoi des balises">${balisesInfo.canaux.map((c) => `<option ${memeCanal(c.nom, balisesCanalChoisi) ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>${etat.admin ? '<button type="button" class="mini" id="balises-gerer" title="Ajouter, modifier ou retirer des balises">✏️ Gérer</button>' : ''}</div>
+    <div class="balises-grille">${balisesInfo.balises.map((b) => `<button type="button" class="balise${b.alerte ? ' alerte' : ''}" data-balise="${esc(b.id)}" title="${esc(b.texte)}"><span class="balise-icone" aria-hidden="true">${b.emoji}</span><span>${esc(b.texte)}</span></button>`).join('')}</div>
+    <div class="note" id="balises-retour"></div>`;
+  $('#balises-canal').onchange = (e) => { balisesCanalChoisi = e.target.value; };
+  z.querySelectorAll('[data-balise]').forEach((btn) => (btn.onclick = () => envoyerBalise(btn.dataset.balise, btn)));
+  if ($('#balises-gerer')) $('#balises-gerer').onclick = () => ouvrirGestionBalises();
+}
+async function envoyerBalise(id, btn) {
+  const r$ = $('#balises-retour');
+  btn.disabled = true;
+  try {
+    await postJson(`/api/balises/${encodeURIComponent(id)}/envoyer`, { canal: balisesInfo.canaux.find((c) => memeCanal(c.nom, balisesCanalChoisi)).index });
+    r$.textContent = '✓ Balise envoyée sur ' + balisesCanalChoisi;
+    setTimeout(chargerMessages, 800);
+  } catch (e) { r$.textContent = '✗ ' + e.message; }
+  setTimeout(() => { btn.disabled = false; }, 15000);
+}
+// Gestion du catalogue des balises (gestionnaire/admin) : une boîte de dialogue simple, sur le même principe que
+// les autres petites boîtes de la carte (confirmer/saisir dans commun.js), mais avec plusieurs champs par ligne.
+function ligneGestionBalise(b) {
+  return `<div class="balise-gestion${b.integre ? ' integre' : ''}" data-id="${esc(b.id)}">
+    <span class="balise-icone" aria-hidden="true">${b.emoji}</span>
+    <span class="balise-gestion-texte">${esc(b.texte)}</span>
+    ${b.alerte ? '<span class="badge alerte" title="Envoyée avec le marqueur d’alerte 🆘">🆘 alerte</span>' : ''}
+    ${b.integre ? '<span class="note">intégrée</span>' : '<button type="button" class="mini" data-suppr-balise>Retirer</button>'}
+  </div>`;
+}
+async function ouvrirGestionBalises() {
+  if (!balisesInfo) return;
+  let d = document.getElementById('dlg-balises');
+  if (!d) { d = document.createElement('dialog'); d.id = 'dlg-balises'; d.className = 'dlg-confirmer dlg-balises'; document.body.appendChild(d); }
+  const rendre = () => {
+    d.innerHTML = `<form method="dialog">
+      <h3>📣 Messages-balises</h3>
+      <p class="note">Les balises intégrées (grisées) ne peuvent pas être retirées. « Alerte » : le message part avec 🆘 devant le texte et remonte en priorité dans les messages de tout le monde — à réserver aux messages qui demandent vraiment une réaction (évacuation, secours, danger).</p>
+      <div class="balises-liste-gestion">${balisesInfo.balises.map(ligneGestionBalise).join('')}</div>
+      <div class="balises-ajout">
+        <input id="nb-texte" maxlength="120" placeholder="Nouveau message…" aria-label="Texte de la nouvelle balise">
+        <select id="nb-icone" aria-label="Pictogramme">${Object.entries(balisesInfo.icones).map(([k, e]) => `<option value="${esc(k)}">${e} ${esc(k)}</option>`).join('')}</select>
+        <label><input type="checkbox" id="nb-alerte"> Alerte</label>
+        <button type="button" class="mini" id="nb-ajouter">Ajouter</button>
+      </div>
+      <div class="note" id="balises-gestion-erreur"></div>
+      <div class="actions-confirmer"><button type="button" data-r="0">Fermer</button></div>
+    </form>`;
+    d.querySelectorAll('[data-suppr-balise]').forEach((btn) => (btn.onclick = async () => {
+      const id = btn.closest('[data-id]').dataset.id;
+      if (!(await confirmer('Retirer cette balise ?'))) return;
+      try { await api(`/api/balises/${encodeURIComponent(id)}`, { method: 'DELETE' }); balisesInfo = await api('/api/balises'); rendre(); rendreBalises(); } catch (e) { $('#balises-gestion-erreur').textContent = e.message; }
+    }));
+    d.querySelector('[data-r="0"]').onclick = () => d.close();
+    d.querySelector('#nb-ajouter').onclick = async () => {
+      const texte = $('#nb-texte').value.trim();
+      if (!texte) return;
+      try {
+        await postJson('/api/balises', { texte, icone: $('#nb-icone').value, alerte: $('#nb-alerte').checked });
+        balisesInfo = await api('/api/balises'); rendre(); rendreBalises();
+      } catch (e) { $('#balises-gestion-erreur').textContent = e.message; }
+    };
+  };
+  rendre();
+  d.showModal();
+}
 async function chargerMessages() {
   if (!etat.membre) return;
+  chargerBalises();
   // Démonstration : pas de messages en direct par le WebSocket (réservés aux membres) : relecture régulière
   if (etat.demo && !chargerMessages.minuteur) chargerMessages.minuteur = setInterval(() => chargerMessages().catch(() => {}), 60000);
   if (etat.admin && ($('#form-envoi').hidden || !$('#form-envoi').vers.querySelector('option[data-nom]'))) await preparerEnvoi();
@@ -2500,6 +2583,26 @@ async function chargerMessages() {
   for (const m of plus) if (!vus.has(m.rowid)) vus.set(m.rowid, m);
   derniersMessages = [...vus.values()].sort((a, b) => b.heure - a.heure);
   rendreMessages();
+}
+// Un message (Meshtastic) sous forme de ligne de la liste. Pictogramme 🆘 en tête des messages d'alerte (voir
+// alertes-messages.js côté serveur) : repérable sans lire le texte, utile aussi en langue inconnue (édition monde).
+function ligneMessage(m) {
+  return `<div class="message${m.alerte ? ' alerte' : ''}${etat.radio && m.de === etat.radio.noeudLocal ? ' moi' : ''}${msgNouveaux.has('mt' + m.rowid) ? ' nouveau' : ''}${etat.admin ? ' cliquable' : ''}" data-rowid="${m.rowid}" data-de="${m.de}" data-vers="${m.vers}" data-canal="${esc(m.canal || '')}" title="${etat.admin ? 'Cliquer pour répondre dans ce canal' : ''}"><div class="entete">${m.alerte ? '<span class="pictogramme-alerte" aria-label="Message d’alerte" title="Message reconnu comme une alerte">🆘</span> ' : ''}${heure(m.heure)} · ${new Date(m.heure).toLocaleDateString('fr-FR')} · ${m.vers !== 0xffffffff ? '<b class="canal-msg direct">✉️ Direct</b>' : `<b class="canal-msg" style="--coul:${couleurCanal(m.canal)}">📢 ${esc(m.canal || '?')}</b>`}${msgNouveaux.has('mt' + m.rowid) ? ' <span class="etiquette-nouveau">nouveau</span>' : ''}${estRelaye(m.texte) ? ' <span class="badge-passerelle" title="Relayé par une passerelle inter-réseaux">⇄ passerelle</span>' : ''} · ${boutonAuteur(m.de)}${m.vers !== 0xffffffff ? ' → ' + boutonAuteur(m.vers) : ''}</div><div class="texte" translate="no">${m.texte ? texteMessageHtml(m.texte, nomNoeud(m.de), m.heure) : '(non conservé)'}</div>${origineMessage(m)}${suiviMessage(m)}</div>`;
+}
+// Bandeau d'alertes toujours visible en haut de l'onglet Messages, quel que soit le canal affiché : une alerte
+// reçue sur un canal qu'on ne regarde pas ne doit pas passer inaperçue (voir cahier des charges « résilience »).
+function rendreBandeauAlertes(tous) {
+  const z = $('#alertes-messages-bandeau');
+  if (!z) return;
+  const alertes = tous.filter((m) => m.alerte).slice(0, 5);
+  if (!alertes.length) { z.hidden = true; z.innerHTML = ''; return; }
+  z.hidden = false;
+  z.innerHTML = `<div class="bandeau-alertes"><b>🆘 Alerte${alertes.length > 1 ? 's' : ''}</b>${alertes.map((m) => `<button type="button" class="ligne-alerte-bandeau" data-rowid="${m.rowid}" data-canal="${esc(m.canal || '')}" data-vers="${m.vers}">${heure(m.heure)} · ${esc(nomNoeud(m.de))} · ${esc((m.texte || '').replace(/^🆘\s*/, '').slice(0, 60))}</button>`).join('')}</div>`;
+  z.querySelectorAll('[data-rowid]').forEach((b) => (b.onclick = () => {
+    const v = b.dataset.vers === '4294967295' ? 'c:' + b.dataset.canal : 'direct';
+    if (filtreMessages !== v) choisirFiltreMessages(v);
+    setTimeout(() => { const el = document.querySelector(`#messages [data-rowid="${b.dataset.rowid}"]`); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 150);
+  }));
 }
 function rendreMessages() {
   const tous = derniersMessages;
@@ -2538,10 +2641,19 @@ function rendreMessages() {
     : filtreMessages === 'passerelle' ? tous.filter((m) => estRelaye(m.texte))
     : filtreMessages === 'direct' ? tous.filter((m) => estMonDirect(m))
       : tous.filter((m) => m.vers === 0xffffffff && memeCanal(m.canal, filtreMessages.slice(2)));
-  $('#messages').innerHTML = msgs.length
-    ? msgs.map((m) => `<div class="message${etat.radio && m.de === etat.radio.noeudLocal ? ' moi' : ''}${msgNouveaux.has('mt' + m.rowid) ? ' nouveau' : ''}${etat.admin ? ' cliquable' : ''}" data-rowid="${m.rowid}" data-de="${m.de}" data-vers="${m.vers}" data-canal="${esc(m.canal || '')}" title="${etat.admin ? 'Cliquer pour répondre dans ce canal' : ''}"><div class="entete">${heure(m.heure)} · ${new Date(m.heure).toLocaleDateString('fr-FR')} · ${m.vers !== 0xffffffff ? '<b class="canal-msg direct">✉️ Direct</b>' : `<b class="canal-msg" style="--coul:${couleurCanal(m.canal)}">📢 ${esc(m.canal || '?')}</b>`}${msgNouveaux.has('mt' + m.rowid) ? ' <span class="etiquette-nouveau">nouveau</span>' : ''}${estRelaye(m.texte) ? ' <span class="badge-passerelle" title="Relayé par une passerelle inter-réseaux">⇄ passerelle</span>' : ''} · ${boutonAuteur(m.de)}${m.vers !== 0xffffffff ? ' → ' + boutonAuteur(m.vers) : ''}</div><div class="texte" translate="no">${m.texte ? texteMessageHtml(m.texte, nomNoeud(m.de), m.heure) : '(non conservé)'}</div>${origineMessage(m)}${suiviMessage(m)}</div>`).join('')
+  // Messages reconnus comme une alerte (voir alertes-messages.js côté serveur) : remontés en tête de la liste
+  // affichée, quel que soit leur canal, au lieu d'être noyés dans l'ordre chronologique habituel.
+  const alertesVisibles = msgs.filter((m) => m.alerte);
+  const autresVisibles = msgs.filter((m) => !m.alerte);
+  const corpsMsgs = [...alertesVisibles, ...autresVisibles];
+  $('#messages').innerHTML = corpsMsgs.length
+    ? (alertesVisibles.length ? `<div class="separateur-alertes">🆘 ${alertesVisibles.length} message${alertesVisibles.length > 1 ? 's' : ''} d’alerte</div>` : '')
+      + alertesVisibles.map(ligneMessage).join('')
+      + (alertesVisibles.length && autresVisibles.length ? '<div class="separateur-alertes autres">Autres messages</div>' : '')
+      + autresVisibles.map(ligneMessage).join('')
     : `<div class="vide">${filtreMessages === 'direct' && !mesNums().size ? 'Aucun module relié à la carte : vos messages directs sont ceux envoyés ou reçus par votre module.' : filtreMessages === 'direct' ? 'Aucun message direct envoyé ou reçu par votre module sur la période.' : filtreMessages ? 'Aucun message dans ce choix sur la période.' : 'Aucun message texte sur la période.'}</div>`;
   epinglerMessages(msgs.map((m) => ({ texte: m.texte, heure: m.heure, qui: nomNoeud(m.de) })));
+  rendreBandeauAlertes(tous);
   if (etat.admin) $('#messages').querySelectorAll('.message[data-de]').forEach((el) => (el.onclick = (e) => { if (!e.target.closest('[data-auteur]')) repondreA(el); }));
   $('#messages').querySelectorAll('.origines, .suivi-msg').forEach((el) => {
     el.title = 'Voir le parcours du message sur la carte';
@@ -2957,6 +3069,16 @@ async function dlgResponsable(num) {
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-resp]'); if (b) { e.preventDefault(); dlgResponsable(Number(b.dataset.resp)); } });
 
+// Badge « autonomie restante » (résilience / aide à la population) : estimation en jours à partir de la
+// télémétrie, voir src/autonomie.js côté serveur pour la méthode (régression simple, ordre de grandeur seulement).
+function badgeAutonomie(a) {
+  if (!a) return '';
+  if (a.motif === 'secteur') return '';
+  if (!a.fiable) return '<span class="badge sourdine" title="Pas assez de relevés de batterie récents pour estimer l’autonomie">🔋 autonomie ? </span>';
+  if (a.motif === 'stable') return '<span class="badge ok" title="Niveau de batterie stable ou en hausse sur les derniers jours : pas de compte à rebours tant que l’ensoleillement récent se maintient">🔋☀️ autonomie stable</span>';
+  const critique = a.jours <= 3;
+  return `<span class="badge ${critique ? 'critique' : a.jours <= 10 ? 'attention' : ''}" title="Estimation : ${a.batterieActuelle} % de batterie, environ ${Math.abs(a.pentePourJour)} % perdus par jour en moyenne récemment. Ordre de grandeur, pas une mesure précise.">🔋 ${a.plafonne ? '> ' : '≈ '}${a.jours} j d’autonomie</span>`;
+}
 async function ouvrirFiche(num) {
   // D'où vient cette fiche : seul l'écran qui l'ouvre juste avant (registre des relais, liste d'un département)
   // demande qu'on y revienne en la fermant. Ouverte depuis la carte, la recherche ou une autre fiche : retour à la carte.
@@ -3018,6 +3140,7 @@ async function ouvrirFiche(num) {
       ${d.paquets.some((p) => p.signature === -1 && !p.signe) ? '<span class="badge refus" title="Au moins un paquet récent porte une signature fausse : usurpation possible de ce nœud, ou clé publique changée (nœud réinitialisé)">⚠ signature invalide</span>' : d.paquets.some((p) => p.signe || p.signature === 2) ? '<span class="badge" title="Ce nœud signe ses paquets (firmware 2.8) : la carte a vérifié qu’ils viennent bien de lui">✍ signe ses paquets</span>' : ''}
       ${n.materiel ? `<span class="badge">${esc(n.materiel)}</span>` : ''}
       ${n.licencie ? `<span class="badge licencie" title="Mode licencié (radioamateur) : messages non chiffrés, identifié par son indicatif. Ce nœud ne lit pas les canaux chiffrés du réseau.">📻 Radioamateur${n.nomLong ? ' · <span translate="no">' + esc(n.nomLong) + '</span>' : ''}</span>` : ''}
+      ${badgeAutonomie(d.autonomie)}
     </div>
     <nav class="onglets-fiche">
       <button data-of="infos" class="actif">Informations</button><button data-of="telem">Télémétries</button><button data-of="voisins">Voisins</button><button data-of="config">Configuration</button>${etat.membre ? `<button data-of="install">Installation${d.installation ? ' ✓' : ''}</button>` : ''}<button data-of="stats">Statistiques</button><button data-of="trames">Trames</button>

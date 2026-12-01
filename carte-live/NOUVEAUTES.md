@@ -4,6 +4,15 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.54.0
+
+### 🆘 Résilience et aide à la population : messages-balises, alertes prioritaires, autonomie des nœuds
+- **📣 Messages-balises** (onglet Messages, tout compte connecté) : des messages courts tout prêts (« Besoin d'évacuation », « Point d'eau potable disponible », « Route coupée ici »…), à envoyer en un clic sur un canal, sans avoir à composer un texte. Pensé pour un bénévole non-radioamateur. Catalogue intégré, personnalisable par un gestionnaire ou l'administrateur (✏️ Gérer : ajouter, modifier, retirer ses propres balises ; les balises intégrées restent fixes).
+- **Messages d'alerte remontés en priorité** : un message reconnu comme une alerte (marqueur 🆘 explicite, canal d'alerte dédié, ou mot-clé en tête de message — SOS, urgence, secours… liste réglable) remonte en tête de la liste des messages et dans un bandeau toujours visible, quel que soit son canal d'origine, au lieu d'être noyé dans le flux normal. Les balises marquées « alerte » portent ce marqueur automatiquement ; une case « 🆘 Marquer comme alerte » est aussi disponible dans le formulaire d'envoi libre (administrateur).
+- **Pictogrammes** à côté du texte des balises et des messages d'alerte (💧 🚑 🔥 🚧 🏠…) : repérables sans lire le texte, utile aussi en langue inconnue.
+- **Badge « autonomie restante »** sur la fiche d'un nœud sur batterie : une estimation en jours (ordre de grandeur, pas une mesure précise), calculée à partir de la télémétrie déjà remontée (niveau de batterie), tenant compte d'un éventuel panneau solaire sans avoir à le modéliser. Voir le wiki, page *Messages*, pour la méthode de calcul.
+- Voir le wiki, pages *Messages* et *La carte* (fiche d'un nœud).
+
 ## 2.53.0
 
 ### 💾 Sauvegarde de survie du projet : réinstaller la carte si GitHub et internet disparaissent

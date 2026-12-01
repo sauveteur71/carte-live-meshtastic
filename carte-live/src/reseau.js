@@ -4,6 +4,7 @@
 const { idNoeud } = require('./decodeur');
 const signature = require('./signature');
 const { porteePlausibleKm } = require('./portee-presets');
+const { estimerAutonomie } = require('./autonomie');
 
 const ROLES_INFRA = new Set(['ROUTER', 'ROUTER_LATE', 'REPEATER', 'ROUTER_CLIENT', 'CLIENT_BASE']);
 const NOEUD_INCONNU = 0xffffffff;
@@ -532,6 +533,11 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
         return { ...r, nom: g ? g.nom_long || g.nom_court || g.id : idNoeud(r.passerelle) };
       }),
       telemetrie: q.histoTelemetrieNoeud.all(num, depuis),
+      // Badge « autonomie restante » (voir autonomie.js) : seulement sur batterie (n.batterie > 100 = secteur,
+      // jamais de compte à rebours dans ce cas) et seulement sur les derniers jours, pas toute la rétention.
+      autonomie: n.batterie != null && n.batterie <= 100
+        ? estimerAutonomie(q.histoTelemetrieNoeud.all(num, maintenant - 7 * 86400000).filter((t) => t.batterie != null), { maintenant })
+        : { jours: null, fiable: false, motif: 'secteur' },
       trajet: admin || estSurveille(n) ? q.histoPositionsNoeud.all(num, depuis) : [],
       paquets: q.paquetsNoeud.all(num, 50).map((p) => vueTrame({ ...p, texte: admin ? p.texte : undefined }, admin)),
     };

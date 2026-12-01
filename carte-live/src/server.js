@@ -195,7 +195,7 @@ const DEMO_LECTURE = [
   /^\/api\/admin-noeuds(\/(modeles|favoris|firmware|conformite-auto|v28|taches\/[\w-]+|lecture\/\d+(\/detail)?))?$/,
   /^\/api\/lorawan(\/[\w:.-]+)?$/, /^\/api\/trafic\/controle$/, /^\/api\/noeuds-nouveaux$/, /^\/api\/installations$/, /^\/api\/responsables$/,
   /^\/api\/mc\/(admin(\/modeles|\/taches\/[\w-]+)?|maintenance|audit\/(regions|collisions)|noeuds\/[0-9A-Fa-f]{64}\/chemin|capteurs\/[0-9A-Fa-f]{64}|companion\/(stats|telemetrie|decouverte))$/,
-  /^\/api\/(sante-carte|reglages|diagnostic|alertes-officielles|passerelle|signalements|releves|ecoutes|fond-hors-ligne)$/,
+  /^\/api\/(sante-carte|reglages|diagnostic|alertes-officielles|passerelle|signalements|releves|ecoutes|fond-hors-ligne|balises)$/,
   /^\/api\/maintenance\/[\w-]+$/, /^\/api\/envoi$/, /^\/api\/equipes$/, /^\/api\/firmware\/(info|modules)$/, /^\/api\/radio\/modules$/, /^\/rapport$/,
 ];
 const SECRET_DEMO = /(mot_?de_?passe|motdepasse|password|^pass$|psk|secret|jeton|token|e?mail|channel_?url|urlcanal|privee|private|admin_?keys?|clesadmin|^contact$|telephone|^(hote|ip|host|adresse|url|mqttUrl|urlMqtt|utilisateur|auteur|par)$)/i;
@@ -2187,8 +2187,54 @@ app.get('/api/messages', (req, res) => {
     const a = administration.accuseMessage(m.idPaquet, m.de);
     let entendus = [];
     try { entendus = JSON.parse(m.entendus || '[]'); } catch { /* vide */ }
-    return { ...m, entendus, accuse: a ? { statut: a.statut, detail: a.detail || null, heure: a.heureAccuse || null, dest: a.dest } : null };
+    // Message reconnu comme une alerte (voir alertes-messages.js) : remonté en priorité côté interface, quel que
+    // soit le canal d'origine. Calculé à la lecture (réglages modifiables sans purger les messages déjà reçus).
+    return { ...m, entendus, alerte: alertesMessages.estAlerte({ texte: m.texte, canal: m.vers === 0xffffffff ? m.canal : null }).alerte, accuse: a ? { statut: a.statut, detail: a.detail || null, heure: a.heureAccuse || null, dest: a.dest } : null };
   }));
+});
+
+// ---- Messages-balises : catalogue et envoi en un clic (résilience / aide à la population) ----------------------
+// Lecture : tout membre connecté (bénévole non-radioamateur compris). Gestion du catalogue : gestionnaire/admin.
+app.get('/api/balises', (req, res) => {
+  if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  // La liste des canaux accompagne le catalogue : un membre non-administrateur n'a pas accès à /api/envoi (qui
+  // révèle aussi les clés de module connues), seulement de quoi choisir où envoyer sa balise.
+  res.json({ balises: balises.liste(), canaux: administration.canaux(), connecte: sourceRadio.infos().connecte, icones: balises.ICONES });
+});
+app.post('/api/balises', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try { res.json(balises.enregistrer(req.body || {}, utilisateur(req).identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.delete('/api/balises/:id', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try { balises.supprimer(String(req.params.id)); res.json({ ok: true }); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+// Envoi d'une balise : jamais de texte libre envoyé par cette route (seulement le texte du catalogue, retrouvé
+// par son id), pour qu'un compte « membre » puisse l'utiliser sans ouvrir la porte à l'envoi radio de n'importe
+// quel texte (réservé aux comptes admin, voir /api/envoi). Une balise « alerte » part avec le marqueur 🆘 en tête.
+app.post('/api/balises/:id/envoyer', (req, res) => {
+  const u = utilisateur(req);
+  if (!estMembre(req) || !u) return res.status(401).json({ erreur: 'Connexion requise' });
+  const derniere = derniereBalisePar.get(u.identifiant) || 0;
+  if (Date.now() - derniere < ENVOI_BALISE_COOLDOWN_MS) return res.status(429).json({ erreur: `Attendez ${Math.ceil((ENVOI_BALISE_COOLDOWN_MS - (Date.now() - derniere)) / 1000)} s avant une nouvelle balise (évite de saturer le canal radio)` });
+  const b = balises.obtenir(req.params.id);
+  if (!b) return res.status(404).json({ erreur: 'Balise inconnue' });
+  const texte = (b.alerte ? alertesMessages.MARQUEUR + ' ' : '') + b.texte;
+  try {
+    const r = administration.envoyerTexte({ texte, canal: req.body && req.body.canal, dest: req.body && req.body.dest }, u.identifiant);
+    derniereBalisePar.set(u.identifiant, Date.now());
+    setTimeout(() => diffuser({ genre: 'statut' }), 500);
+    res.json(r);
+  } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+// Réglages de détection (mots-clés, canaux dédiés) : gestionnaire/admin seulement
+app.get('/api/reglages/alertes-messages', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  res.json(alertesMessages.lire());
+});
+app.post('/api/reglages/alertes-messages', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try { res.json(alertesMessages.enregistrer(req.body || {})); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 
 // Recherche dans les messages (Meshtastic et MeshCore) : mots du texte, nom ou identifiant de l'expéditeur (et du
@@ -4184,6 +4230,14 @@ const urgence = require('./urgence').creerUrgence({ config, journal, diffuser: d
 modulesCrisePrets = true; // à partir d'ici, une ReferenceError dans crisePaquet est un vrai bug, journalisé
 // Pendant une crise, l'état du réseau (alertes, compteurs) part toutes les 10 s au lieu de 30 s
 setInterval(() => { try { if (urgence.actif()) rafraichirEtat(); } catch (e) { journal('[Urgence]', e.message); } }, 10000).unref();
+// ---- Messages-balises et détection des messages « alerte » (résilience / aide à la population) ----------------
+const alertesMessages = require('./alertes-messages').creerAlertesMessages({ config, journal });
+const balises = require('./balises').creerBalises(path.dirname(config.fichierBase));
+// Un envoi par balise toutes les ENVOI_BALISE_COOLDOWN_MS au minimum, par compte : une balise part en LoRa (duty
+// cycle réglementé, voir administration.envoyerTexte) ; un bénévole qui reclique par réflexe ne doit pas saturer
+// le canal. Mémoire seule (pas grave si le serveur redémarre : le compteur repart à zéro).
+const ENVOI_BALISE_COOLDOWN_MS = 15000;
+const derniereBalisePar = new Map();
 const OUTILS_CRISE = ['signalements', 'main-courante']; // remis en service pendant une crise s'ils étaient masqués
 // Alertes critiques nouvelles notées au journal de la crise (chacune une seule fois)
 // Sur un gros flux (carte monde), les centaines d'alertes « muet » de nœuds lointains restent hors du journal de crise :

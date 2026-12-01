@@ -76,3 +76,56 @@ Le champ **Rechercher dans les messages** (onglet Messages) cherche dans le text
 - Japonais, chinois, coréen, thaï : trouvés au milieu d'une phrase, sans espace entre les mots.
 - En démonstration, seuls les canaux publics sont cherchés, jamais les messages directs.
 - Limite : 30 recherches par minute et par adresse (10 en démonstration). Si l'index ne peut pas être créé (disque plein, base en lecture seule), la carte démarre quand même : la recherche seule répond « indisponible », le journal dit pourquoi.
+
+## 📣 Messages-balises (aide à la population en crise)
+Pensées pour un bénévole non-radioamateur qui ne sait pas composer un message technique : une liste de messages
+courts tout prêts, à envoyer en un clic sur un canal, sans ouvrir le clavier.
+
+- **Onglet Messages, bloc « 📣 Messages-balises »** (tout compte connecté, pas seulement un administrateur) :
+  choisissez le canal d'envoi dans le menu, puis cliquez sur une balise (« 🆘 Besoin d'évacuation », « 🚑 Besoin de
+  secours (blessé) », « 💧 Point d'eau potable disponible », « 🚧 Route coupée ici », « 🏠 Abri / point de
+  regroupement ici », « ✅ RAS, tout va bien ici », « 🔋 Besoin de matériel ou de recharge »…). Le message part
+  aussitôt sur le canal choisi, avec son pictogramme pour qu'il se comprenne sans lire le texte (utile aussi pour
+  un visiteur étranger, édition monde).
+- Chaque bouton se bloque 15 secondes après un envoi (par compte) : évite qu'un clic répété par réflexe sature le
+  canal radio (un envoi part toujours en LoRa, duty cycle réglementé en 868 MHz).
+- **✏️ Gérer** (gestionnaire ou administrateur) : ajouter ses propres balises (texte, pictogramme, case « Alerte »),
+  modifier ou retirer celles déjà ajoutées. Les balises intégrées (grisées dans la liste) ne peuvent pas être
+  retirées, pour que la base reste toujours disponible.
+- Une balise cochée **« Alerte »** part avec le marqueur 🆘 devant le texte (voir ci-dessous) : à réserver aux
+  messages qui demandent vraiment une réaction (évacuation, secours, danger), pas à un message d'information.
+
+## 🆘 Messages d'alerte remontés en priorité
+Un message reconnu comme une alerte remonte en tête de la liste des messages et dans un bandeau toujours visible
+en haut de l'onglet *Messages*, **quel que soit son canal d'origine** : une alerte reçue sur un canal que vous ne
+regardez pas ne doit pas passer inaperçue.
+
+Un message est reconnu comme une alerte si l'une de ces conditions est vraie (réglages dans *Réglages avancés*,
+ou directement dans `alertes-messages.json`) :
+1. **Marqueur explicite 🆘** en tout début de message (ajouté automatiquement par une balise « Alerte », ou à la
+   main avec la case **« 🆘 Marquer comme alerte »** du formulaire d'envoi libre, administrateur) ;
+2. **Canal dédié** : les canaux déjà réglés pour la diffusion des alertes officielles (vigilance météo,
+   Vigipirate… voir la page *Alertes officielles*) comptent comme des canaux d'alerte pour tout message qui y
+   circule, pas seulement ceux envoyés par la carte ;
+3. **Mot-clé en tout premier mot** du message, accents et majuscules ignorés (par défaut : SOS, urgence, secours,
+   danger, évacuation, évacuez — liste modifiable). Volontairement limité au premier mot : parler d'« urgence »
+   au milieu d'une phrase ordinaire ne déclenche rien.
+
+Ce n'est pas une détection scientifique, seulement un critère raisonnable et modifiable : un message mal classé
+reste lisible normalement dans son canal.
+
+## 🔋 Badge « autonomie restante » d'un nœud
+Sur la fiche d'un nœud alimenté sur batterie (pas sur secteur), un badge donne un **ordre de grandeur** du nombre
+de jours avant que la batterie ne s'épuise, à partir de la télémétrie déjà remontée par le nœud (niveau de
+batterie) :
+- **🔋☀️ autonomie stable** : le niveau de batterie est stable ou en hausse sur les derniers jours (le panneau
+  solaire, s'il y en a un, suit ou dépasse la consommation) : pas de compte à rebours tant que l'ensoleillement
+  récent se maintient ;
+- **🔋 ≈ N j d'autonomie** : le niveau baisse en moyenne ; estimation = batterie actuelle ÷ perte quotidienne
+  moyenne (régression linéaire simple sur les 7 derniers jours de télémétrie), plafonnée à un an ;
+- **🔋 autonomie ?** : pas assez de relevés récents (moins de 4 mesures, ou moins de 12 h d'écart) pour se
+  prononcer.
+
+Le calcul ne modélise pas l'ensoleillement à venir : un nœud qui passe de plein soleil à plusieurs jours de
+brouillard verra son badge se dégrader après coup, pas avant. C'est un repère pour un bénévole qui doit savoir si
+un relais va tenir, pas une mesure d'ingénieur.

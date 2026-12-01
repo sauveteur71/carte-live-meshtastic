@@ -293,6 +293,8 @@
         <button type="button" class="mini" id="effacer-recherche-messages" title="Effacer la recherche" aria-label="Effacer la recherche" hidden>✕</button>
       </div>
       <div id="resultats-recherche" class="flux" aria-live="polite" hidden></div>
+      <div id="alertes-messages-bandeau" hidden></div>
+      <div id="balises-rapides" hidden></div>
       <div id="filtre-messages" class="filtre-messages"></div>
       <form id="form-envoi" class="envoi" hidden>
         <div class="envoi-ligne">
@@ -303,7 +305,9 @@
           <textarea name="texte" rows="2" maxlength="400" placeholder="Votre message…" required></textarea>
           <button type="submit" class="principal" title="Envoyer (Entrée)">Envoyer</button>
         </div>
-        <div class="envoi-ligne"><button type="button" class="mini" id="btn-position-envoi" title="Ajoute au message la position du centre de la carte (« meshand: lat,lon ») ; clic droit sur la carte : n’importe quel point">📍 Joindre le centre de la carte</button></div>
+        <div class="envoi-ligne"><button type="button" class="mini" id="btn-position-envoi" title="Ajoute au message la position du centre de la carte (« meshand: lat,lon ») ; clic droit sur la carte : n’importe quel point">📍 Joindre le centre de la carte</button>
+          <label class="case" title="Le message part avec 🆘 devant le texte et remonte en priorité dans les messages de tout le monde"><input type="checkbox" name="alerte"> 🆘 Marquer comme alerte</label>
+        </div>
         <div class="note" id="retour-envoi"></div>
       </form>
       <div id="messages" class="flux"></div>

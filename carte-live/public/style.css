@@ -1968,3 +1968,40 @@ details.pli-plan:not([open]) { padding-top: 5px; padding-bottom: 5px; margin-bot
 /* Liens dans l'avertissement des sites : lisibles sur fond sombre (le bleu par défaut du navigateur ne l'est pas) */
 .avertissement-sites a { color: var(--accent); }
 body.theme-clair .avertissement-sites a { color: #0b6b5a; }
+
+/* ---- Résilience / aide à la population : messages-balises, priorité des alertes, badge d'autonomie --------- */
+#balises-rapides { margin: 8px 0 10px; padding: 8px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }
+.balises-entete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 700; }
+.balises-entete label { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; color: var(--doux); }
+.balises-entete select { font-size: 12px; }
+.balises-grille { display: flex; flex-wrap: wrap; gap: 6px; }
+.balise { display: flex; align-items: center; gap: 6px; padding: 7px 10px; min-height: 40px; border-radius: 8px; border: 1px solid var(--bord); background: rgba(255,255,255,.04); color: var(--texte); cursor: pointer; font-size: 12.5px; text-align: left; }
+.balise:hover:not(:disabled) { background: rgba(255,255,255,.1); }
+.balise:disabled { opacity: .5; cursor: not-allowed; }
+.balise .balise-icone { font-size: 18px; line-height: 1; }
+.balise.alerte { border-color: var(--critique); background: rgba(255,92,108,.12); font-weight: 600; }
+body.theme-clair .balise.alerte { background: rgba(255,92,108,.14); }
+#balises-retour:not(:empty) { margin-top: 6px; }
+.balises-liste-gestion { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow: auto; margin: 10px 0; }
+.balise-gestion { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--bord); border-radius: 6px; font-size: 12.5px; }
+.balise-gestion.integre { opacity: .7; }
+.balise-gestion-texte { flex: 1; }
+.balises-ajout { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.balises-ajout input { flex: 1 1 160px; }
+
+/* Messages reconnus comme une alerte (voir alertes-messages.js) : remontés en tête de liste et mis en évidence */
+.separateur-alertes { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--critique); margin: 6px 0 2px; padding-top: 4px; border-top: 1px dashed rgba(255,92,108,.4); }
+.separateur-alertes.autres { color: var(--tres-doux); border-top-color: var(--bord); margin-top: 10px; }
+.message.alerte { border-left: 3px solid var(--critique); background: rgba(255,92,108,.08); border-radius: 0 6px 6px 0; }
+.pictogramme-alerte { font-size: 14px; }
+#alertes-messages-bandeau:not([hidden]) { margin: 6px 0; }
+.bandeau-alertes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: var(--rayon); background: rgba(255,92,108,.14); border: 1px solid var(--critique); }
+.bandeau-alertes > b { color: var(--critique); }
+.ligne-alerte-bandeau { background: none; border: none; border-bottom: 1px dotted var(--critique); color: inherit; cursor: pointer; font-size: 12px; padding: 0; text-align: left; }
+.ligne-alerte-bandeau:hover { opacity: .8; }
+
+/* Badge « autonomie restante » d'un nœud (voir autonomie.js) : mêmes couleurs que les pastilles d'alerte */
+.badge.critique { color: var(--critique); border-color: rgba(255,92,108,.5); }
+.badge.attention { color: var(--attention); border-color: rgba(255,181,71,.5); }
+.badge.ok { color: var(--ok); border-color: rgba(62,230,196,.4); }
+.badge.sourdine { color: var(--tres-doux); }
