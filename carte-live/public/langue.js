@@ -35,10 +35,15 @@
   const DEFAUT = 'fr'; // langue par défaut de l'édition quand celle du navigateur n'est pas proposée (édition France)
   const lire = () => { try { return localStorage.getItem('carte_live_langue'); } catch { return null; } };
   const nav = String(navigator.language || '').slice(0, 2).toLowerCase();
-  let choix = lire() || (LANGUES[nav] ? nav : DEFAUT);
+  const stockee = lire();
+  let choix = stockee || (LANGUES[nav] ? nav : DEFAUT);
   if (!LANGUES[choix]) choix = DEFAUT;
   window.LANGUES = LANGUES;
   window.LANGUE = choix;
+  // Vrai seulement si le français vient d'un choix explicite du visiteur (bouton de langue) ou de son navigateur,
+  // jamais du simple repli par défaut (DEFAUT) appliqué à une langue non proposée (ex. navigateur en allemand) :
+  // sert à bandeau-monde.js, qui ne doit pas confondre ce repli avec un visiteur francophone.
+  window.LANGUE_FRANCAIS_VOULU = choix === 'fr' && (stockee === 'fr' || nav === 'fr');
   window.LOCALE = LOCALES[choix];
   window.choisirLangue = (l) => { try { localStorage.setItem('carte_live_langue', l); } catch { /* navigation privée */ } location.reload(); };
   // Liste <option> des langues, pour les sélecteurs de l'interface

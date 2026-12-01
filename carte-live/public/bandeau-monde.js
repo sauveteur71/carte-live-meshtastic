@@ -16,7 +16,10 @@
   function navigateurFrancais() {
     const l = (navigator.languages && navigator.languages[0]) || navigator.language || '';
     if (/^fr\b/i.test(l)) return true;
-    if (window.LANGUE === 'fr') return true; // français choisi dans la carte
+    // « LANGUE === 'fr' » peut aussi venir du repli par défaut de langue.js pour un navigateur dans une langue non
+    // proposée (ex. allemand) : ce n'est pas un visiteur francophone, donc on ne s'y fie qu'avec LANGUE_FRANCAIS_VOULU
+    // (choix explicite dans la carte, ou langue du navigateur réellement française).
+    if (window.LANGUE === 'fr' && window.LANGUE_FRANCAIS_VOULU) return true;
     return false;
   }
   const adresseSure = (u) => typeof u === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(u);
