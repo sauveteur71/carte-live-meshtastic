@@ -100,7 +100,7 @@ The map flags in the alerts a node that keeps sending its position while the GPS
 ## DFCI grid
 The French firefighters' DFCI grid (forests, rescue) is built into the map:
 - **Layers ▾ › DFCI grid**: the grid is shown according to zoom (100 km squares, 20 km squares, 2 km squares, then the 5 zones of 1 km when zoomed in), with each square's code.
-- **Coordinates**: wherever the map gives coordinates (right-click, node sheet, search), the point's **DFCI code** is shown with a *Copy* button (e.g. `HF20B2.1`).
+- **Coordinates**: wherever the map gives coordinates (right-click, node sheet, search), the point's **DFCI code** is shown with a *Copy* button (e.g. `HF20B2.1`), next to GPS, DMS, UTM and **MGRS** (full military reference, 100 km square plus 10 digits, 1 m precision, usable by ATAK and military assets).
 - **Search**: type a code (`HF20B2`, `HF20B2.1` or just `HF20`) in the search bar: the map centres on it and draws the square.
 - **Reports**: the message sent over LoRa and the log book also give the DFCI code.
 
