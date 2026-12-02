@@ -447,6 +447,8 @@ table.comptes select { padding: 4px 6px; width: auto; }
 .form-gestion label.case { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; }
 .form-gestion input:not([type=checkbox]), .form-gestion select { background: var(--fond); border: 1px solid var(--bord); border-radius: 6px; padding: 5px 7px; color: var(--texte); }
 .grille-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* Comparer deux nœuds : deux colonnes sur grand écran, une seule sur téléphone (noms de nœuds et courbes trop à l'étroit en deux colonnes sous 560 px). */
+@media (max-width: 560px) { .comparaison-2col { grid-template-columns: 1fr; } }
 .tache { border: 1px solid var(--bord); border-radius: 8px; padding: 6px 8px; margin: 6px 0; font-size: 12px; }
 .entete-tache { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .entete-tache small { color: var(--tres-doux); flex: 1; }
@@ -651,6 +653,15 @@ svg.signal .t-rssi { fill: #f4a261; }
 .canaux-edit select { max-width: 6.5em; font-size: 12px; } .canaux-edit input[type="checkbox"] { width: auto; }
 .canaux-edit tr.vide-canal input[name="nom"] { opacity: .7; }
 .etapes-modif { font-size: 12px; padding-left: 18px; }
+/* Suivi champ par champ d'une modification (envoyé / en attente / confirmé / échec) */
+.champs-modif { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+.champs-modif th { text-align: left; color: var(--tres-doux); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 4px; }
+.champs-modif td { padding: 5px 4px; border-top: 1px solid var(--bord); }
+.champs-modif tr.champ-attente td:last-child { color: var(--doux); }
+.champs-modif tr.champ-confirme td:last-child { color: #34d399; font-weight: 600; }
+.champs-modif tr.champ-echec td:last-child { color: var(--critique); font-weight: 600; }
+.champs-modif tr.champ-envoye td:last-child { color: var(--doux); }
+.champs-modif small { color: var(--tres-doux); font-weight: 400; }
 .form-edit input:not([type="checkbox"]), .form-edit select { background: var(--surface-2, #1b2733); color: var(--texte); border: 1px solid var(--bord); border-radius: 6px; padding: 4px 6px; box-sizing: border-box; max-width: 100%; }
 .grille-edit input:not([type="checkbox"]), .grille-edit select { width: 100%; }
 .canaux-edit tr.vide-canal input[name="nom"]::placeholder { color: var(--doux); }

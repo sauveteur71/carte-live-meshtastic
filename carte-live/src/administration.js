@@ -227,6 +227,54 @@ function creerAdministration(radio, stockage) {
   }
   const erreurDefinitive = (e) => e.arret || [33, 34, 35, 36, 37, 39].includes(e.code);
 
+  // Suivi champ par champ d'une modification en cours (écran « Appliquer les modifications ») : nœud -> liste de
+  // { cle, libelle, valeur, statut } avec statut parmi 'envoye' (paquet radio parti), 'attente' (relecture en
+  // cours), 'confirme' (valeur relue = valeur envoyée) ou 'echec' (valeur différente, ou pas de relecture possible).
+  // Vidé une fois la tâche terminée : l'état final reste alors sur tache.noeuds[0].resultat.champs.
+  const champsModif = new Map();
+  const LIBELLES_CHAMPS = {
+    'device.role': 'Rôle', 'device.rebroadcastMode': 'Rediffusion', 'device.nodeInfoBroadcastSecs': 'Intervalle des infos nœud',
+    'lora.region': 'Région', 'lora.modemPreset': 'Preset', 'lora.channelNum': 'Slot', 'lora.overrideFrequency': 'Fréquence forcée',
+    'lora.hopLimit': 'Sauts', 'lora.txPower': 'Puissance', 'lora.txEnabled': 'Émission', 'lora.sx126xRxBoostedGain': 'Réception boostée',
+    'lora.configOkToMqtt': 'Envoi vers MQTT', 'lora.ignoreMqtt': 'Ignorer MQTT', 'lora.usePreset': 'Utiliser le preset',
+    'position.positionBroadcastSecs': 'Intervalle de position', 'position.positionBroadcastSmartEnabled': 'Mode intelligent', 'position.fixedPosition': 'Position fixe',
+    'proprietaire.nomLong': 'Nom long', 'proprietaire.nomCourt': 'Nom court',
+    'voisinage.enabled': 'Voisinage activé', 'voisinage.transmitOverLora': 'Voisinage sur LoRa', 'voisinage.updateInterval': 'Intervalle du voisinage',
+    'telemetrie.deviceTelemetryEnabled': 'Télémétrie activée', 'telemetrie.deviceUpdateInterval': 'Intervalle de télémétrie',
+    'trafic.positionMinIntervalSecs': 'Intervalle mini des positions', 'trafic.nodeinfoDirectResponseMaxHops': 'Réponse aux fiches',
+    'trafic.rateLimitWindowSecs': 'Fenêtre de limite de débit', 'trafic.rateLimitMaxPackets': 'Paquets max', 'trafic.unknownPacketThreshold': 'Seuil de paquets illisibles',
+    'securite.packetSignaturePolicy': 'Signature des paquets',
+  };
+  function libelleChamp(cle) { return LIBELLES_CHAMPS[cle] || (cle.startsWith('canal.') ? `Canal ${cle.slice(6)}` : cle); }
+  function texteValeur(cle, v) {
+    if (v == null) return '—';
+    if (typeof v === 'boolean') return v ? 'oui' : 'non';
+    return String(v);
+  }
+  // Valeur relue correspondant à une clé de champ (ex. 'lora.hopLimit', 'canal.3'), dans une lecture complète
+  // (lectures.get(num)). undefined = section pas encore relue à cet essai (on retentera) ; null = valeur absente
+  // (ex. canal supprimé).
+  function lireValeurChamp(cle, l) {
+    if (cle.startsWith('canal.')) {
+      const idx = Number(cle.slice(6));
+      if (!l.canauxFin) return undefined;
+      const ch = (l.canauxBruts || []).find((c) => c && c.index === idx && c.role !== 'DISABLED');
+      return ch ? (ch.settings.name || '(preset)') : null;
+    }
+    const i = cle.indexOf('.');
+    const section = cle.slice(0, i), champ = cle.slice(i + 1);
+    if (section === 'securite') return l.securite ? (l.securite.signature || null) : undefined;
+    const src = l[section];
+    return src ? src[champ] : undefined;
+  }
+  // Compare la valeur brute envoyée (avant mise en texte) à la valeur relue.
+  function champConfirme(cle, envoye, lu) {
+    if (cle.startsWith('canal.')) return envoye === 'supprimé' ? lu == null : lu === envoye;
+    if (typeof envoye === 'boolean') return !!lu === envoye;
+    if (typeof envoye === 'number') return Number(lu) === envoye;
+    return lu === envoye;
+  }
+
   async function lire(dest, journalTache, p = {}) {
     dest = dest >>> 0;
     const ancien = lectures.get(dest);
@@ -576,6 +624,12 @@ function creerAdministration(radio, stockage) {
       signature = p.securite.packetSignaturePolicy;
     }
     if (!canaux.length && !sections.length && !p.nom && !voisinage && !telemetrie && !trafic && !signature) throw new Error('Aucune modification');
+    // Suivi champ par champ (écran de modification) : rempli au fil de l'envoi, publié dans champsModif pour que
+    // la lecture de la tâche en cours (administration.tache) le remonte à l'interface sans attendre la fin.
+    const champs = [];
+    const majChamps = () => champsModif.set(dest, champs.map((c) => ({ ...c })));
+    const noterChamp = (cle, valeur) => { champs.push({ cle, libelle: libelleChamp(cle), valeur: texteValeur(cle, valeur), valeurBrute: valeur, statut: 'envoye' }); majChamps(); };
+    champsModif.delete(dest);
     // Valeurs vérifiées avant tout envoi
     const valeurs = {};
     for (const k of sections) {
@@ -616,30 +670,36 @@ function creerAdministration(radio, stockage) {
       if (p.nom.nomCourt) u.shortName = String(p.nom.nomCourt).trim().slice(0, 4);
       await admin(dest, { setOwner: u }, { reponse: false });
       journalTache(`nom → ${u.longName} / ${u.shortName}`);
+      if (p.nom.nomLong) noterChamp('proprietaire.nomLong', u.longName);
+      if (p.nom.nomCourt) noterChamp('proprietaire.nomCourt', u.shortName);
     }
     for (const k of sections) {
       const actuel = (await admin(dest, { getConfigRequest: TYPES_CONFIG[k] })).getConfigResponse[k];
       if (!actuel) throw new Error(`Configuration « ${k} » illisible`);
       await admin(dest, { setConfig: { [k]: { ...actuel, ...valeurs[k] } } }, { reponse: false });
       journalTache(`configuration « ${k} » envoyée (${Object.keys(valeurs[k]).join(', ')})`);
+      for (const [c, v] of Object.entries(valeurs[k])) noterChamp(`${k}.${c}`, v);
     }
     if (voisinage) {
       const ModuleConfig = racine.lookupType('meshtastic.ModuleConfig');
       const actuel = versObjet(ModuleConfig, (await admin(dest, { getModuleConfigRequest: MODULE_VOISINAGE })).getModuleConfigResponse).neighborInfo || {};
       await admin(dest, { setModuleConfig: { neighborInfo: { ...actuel, ...voisinage } } }, { reponse: false });
       journalTache(`module Voisinage envoyé (${Object.entries(voisinage).map(([k, v]) => k + ' = ' + v).join(', ')})`);
+      for (const [k, v] of Object.entries(voisinage)) noterChamp(`voisinage.${k}`, v);
     }
     if (telemetrie) {
       const ModuleConfig = racine.lookupType('meshtastic.ModuleConfig');
       const actuel = versObjet(ModuleConfig, (await admin(dest, { getModuleConfigRequest: MODULE_TELEMETRIE })).getModuleConfigResponse).telemetry || {};
       await admin(dest, { setModuleConfig: { telemetry: { ...actuel, ...telemetrie } } }, { reponse: false });
       journalTache(`module Télémétrie envoyé (${Object.entries(telemetrie).map(([k, v]) => k + ' = ' + v).join(', ')})`);
+      for (const [k, v] of Object.entries(telemetrie)) noterChamp(`telemetrie.${k}`, v);
     }
     if (trafic) {
       const ModuleConfig = racine.lookupType('meshtastic.ModuleConfig');
       const actuel = versObjet(ModuleConfig, (await admin(dest, { getModuleConfigRequest: MODULE_TRAFIC })).getModuleConfigResponse).trafficManagement || {};
       await admin(dest, { setModuleConfig: { trafficManagement: { ...actuel, ...trafic } } }, { reponse: false });
       journalTache(`gestion du trafic envoyée (${Object.entries(trafic).map(([k, v]) => k + ' = ' + v).join(', ')})`);
+      for (const [k, v] of Object.entries(trafic)) noterChamp(`trafic.${k}`, v);
     }
     if (signature) {
       // Configuration sécurité relue juste avant (clés d'admin conservées ; la clé privée n'est pas transmise à distance)
@@ -647,6 +707,7 @@ function creerAdministration(radio, stockage) {
       if (!sc) throw new Error('Configuration sécurité illisible');
       await admin(dest, { setConfig: { security: { ...sc, packetSignaturePolicy: SIGNATURES_ENUM[signature] } } }, { reponse: false });
       journalTache(`politique de signature → ${signature.replace('PACKET_SIGNATURE_POLICY_', '').toLowerCase()}`);
+      noterChamp('securite.packetSignaturePolicy', signature);
     }
     for (const c of canaux.sort((a, b) => b.index - a.index)) { // les canaux supprimés d'abord, en partant de la fin
       const index = Number(c.index);
@@ -660,6 +721,7 @@ function creerAdministration(radio, stockage) {
       if (!c.supprimer && index > 0 && !settings.name) throw new Error(`Le canal ${index} doit avoir un nom`);
       await admin(dest, { setChannel: { index, role: c.supprimer ? 0 : index === 0 ? 1 : 2, settings } }, { reponse: false });
       journalTache(c.supprimer ? `canal ${index} supprimé` : `canal ${index} « ${settings.name || 'preset'} » envoyé`);
+      noterChamp(`canal.${index}`, c.supprimer ? 'supprimé' : (settings.name || '(preset)'));
     }
     // L'enregistrement fait souvent redémarrer le nœud : son accusé peut se perdre (liaison faible, redémarrage immédiat).
     // Sans accusé, on ne conclut pas à l'échec : la relecture dira si les réglages ont bien été appliqués.
@@ -673,12 +735,30 @@ function creerAdministration(radio, stockage) {
       journalTache('enregistrement envoyé, sans accusé (le nœud redémarre peut-être) : vérification par relecture…');
     }
     // Relecture de contrôle de ce qui a changé
+    for (const c of champs) c.statut = 'attente';
+    majChamps();
     await new Promise((r) => setTimeout(r, local ? 15000 : 25000));
     clesSession.delete(dest);
     const aRelire = [...sections, ...(canaux.length ? ['canaux'] : []), ...(p.nom ? ['proprietaire'] : []), ...(voisinage ? ['voisinage'] : []), ...(telemetrie ? ['telemetrie'] : []), ...(trafic ? ['trafic'] : []), ...(signature ? ['securite'] : [])];
+    // Compare chaque champ envoyé à la valeur relue : ✓ confirmé si identique, ✗ échec sinon (affiché champ par
+    // champ dans l'éditeur, sans attendre la fin de toute l'opération — inspiré de l'écran « Radio » de Vigito).
+    const confirmerChamps = () => {
+      const l = lectures.get(dest) || {};
+      for (const c of champs) {
+        if (c.statut !== 'attente') continue; // déjà confirmé ou en échec à un essai précédent
+        const lu = lireValeurChamp(c.cle, l);
+        if (lu === undefined) continue; // section pas encore relue à cet essai : on retentera
+        c.confirme = champConfirme(c.cle, c.valeurBrute, lu);
+        c.valeurLue = texteValeur(c.cle, lu);
+        c.statut = c.confirme ? 'confirme' : 'echec';
+        delete c.valeurBrute; // ne sert qu'à la comparaison interne, pas à l'affichage
+      }
+      majChamps();
+    };
     for (let essai = 1; essai <= 3; essai++) {
       try {
         await lire(dest, journalTache, { sections: aRelire });
+        confirmerChamps();
         // Contrôle des valeurs demandées pour le module Voisinage (cas le plus fréquent d'accusé perdu)
         if (voisinage) {
           const lu = (lectures.get(dest) || {}).voisinage || {};
@@ -686,14 +766,18 @@ function creerAdministration(radio, stockage) {
           if (ecarts.length) throw Object.assign(new Error(`le nœud n’a pas appliqué : ${ecarts.map(([k, v]) => `${k} = ${lu[k] ?? '—'} au lieu de ${v}`).join(', ')}${sansAccuse ? ' (enregistrement sans accusé : il ne l’a sans doute pas reçu, réessayez)' : ' (le firmware refuse peut-être ce réglage)'}`), { definitif: true });
         }
         journalTache(sansAccuse ? 'relecture de contrôle faite : réglages bien appliqués malgré l’accusé perdu' : 'relecture de contrôle faite');
-        return { modifie: true, relu: aRelire };
+        return { modifie: true, relu: aRelire, champs };
       } catch (e) {
-        if (e.definitif) throw e;
+        if (e.definitif) { for (const c of champs) if (c.statut === 'attente') { c.statut = 'echec'; delete c.valeurBrute; } majChamps(); throw e; }
         if (e.arret) throw e;
         journalTache(`relecture ${essai}/3 impossible (${e.message.split(' — ')[0]})`);
         await new Promise((r) => setTimeout(r, 15000));
       }
     }
+    // Délai raisonnable épuisé (3 relectures, ~15-55 s selon la distance) : les champs encore sans confirmation
+    // passent en échec plutôt que de rester « en attente » indéfiniment à l'écran.
+    for (const c of champs) if (c.statut === 'attente') { c.statut = 'echec'; delete c.valeurBrute; }
+    majChamps();
     throw new Error(sansAccuse ? 'Modifications envoyées sans accusé, et relecture impossible : relisez la configuration dans quelques minutes pour savoir si elles sont appliquées' : 'Modifications envoyées et accusées, mais la relecture de contrôle a échoué : relisez la configuration dans quelques minutes');
   }
 
@@ -1010,6 +1094,7 @@ function creerAdministration(radio, stockage) {
         n.finNoeud = Date.now();
         suivis.delete(n.num >>> 0);
         arrets.delete(n.num >>> 0);
+        if (type === 'modifier') champsModif.delete(n.num >>> 0); // l'état final reste dans n.resultat.champs
         if (n.statut === 'echec') n.echecs = (n.echecs || 0) + 1;
         journal(`${op.nom} → ${idNoeud(n.num)} : ${n.statut}${n.detail ? ' (' + n.detail + ')' : ''}`);
         sauverTaches();
@@ -1272,6 +1357,10 @@ function creerAdministration(radio, stockage) {
     tache: (id) => {
       const t = taches.get(id);
       if (!t) return null;
+      if (t.type === 'modifier' && !t.fin) {
+        // Confirmation champ par champ remontée au fil de l'opération (voir champsModif dans modifier())
+        return vueTache({ ...t, noeuds: t.noeuds.map((n) => (n.statut === 'en_cours' && champsModif.has(n.num >>> 0) ? { ...n, resultat: { ...(n.resultat || {}), champs: champsModif.get(n.num >>> 0) } } : n)) });
+      }
       if (t.type !== 'lire' || t.fin) return vueTache(t);
       return vueTache({ ...t, noeuds: t.noeuds.map((n) => (n.statut === 'en_cours' && lectures.has(n.num >>> 0) ? { ...n, resultat: construireResultat(n.num >>> 0, lectures.get(n.num >>> 0)) } : n)) });
     },
