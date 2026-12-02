@@ -945,7 +945,12 @@ function creerSecours({ config, journal = () => {}, positionDe = () => null, nom
   function resoudreAttentes() {
     let connus = null;
     const chercher = (nom) => { if (!connus) { try { connus = noeudsCarte() || []; } catch { connus = []; } } const n = String(nom).toLowerCase(); return connus.filter((x) => String(x.court || '').toLowerCase() === n).map((x) => x.num >>> 0); };
-    for (const e of espaces.values()) { try { e.resoudreAttentes(chercher, () => true); } catch (err) { journal(`[Secours] nœuds en attente de l’espace ${e.code} :`, err.message); } }
+    // correction (sécurité I2) : un nœud « en attente » (par son nom court) ne se résout désormais que s'il n'est
+    // encore possédé par AUCUN espace. Avant, libre() valait toujours vrai : un responsable pouvait mettre en
+    // attente le nom court d'un nœud déjà attribué à un autre espace (ex. ADRASEC) et se le voir silencieusement
+    // attribuer dès la prochaine apparition de ce nom sur la carte, sans aucune validation de l'administrateur.
+    const libre = (num) => possesseurs(num).length === 0;
+    for (const e of espaces.values()) { try { e.resoudreAttentes(chercher, libre); } catch (err) { journal(`[Secours] nœuds en attente de l’espace ${e.code} :`, err.message); } }
   }
   const lister = () => { resoudreAttentes(); return [...espaces.values()].map((e) => ({ ...e.decrire(), noeudsAttribues: e.lignesNoeuds(), attentes: e.lignesAttentes(), organisations: e.organisations(), canal: e.canalAttribue(), responsables: e.comptes.lister().filter((c) => c.role === 'admin' && c.statut === 'actif').map((c) => c.identifiant) })).sort((a, b) => a.nom.localeCompare(b.nom)); };
   // Ce que voit le sélecteur de l'administrateur de la carte : les nœuds connus de la carte (nom, dernière écoute) et
@@ -969,12 +974,22 @@ function creerSecours({ config, journal = () => {}, positionDe = () => null, nom
   function noeudsEspace(code, b, auteur) {
     const c = {};
     for (const k of ['attribuer', 'retirer', 'attendre', 'retirerAttente']) if (b[k] !== undefined) c[k] = b[k];
-    try { modifier(code, c, auteur); } catch (err) { throw new Error(err.message.replace(/(à|par) l’espace « .*? »/, '$1 un autre espace')); }
+    // correction (sécurité I2) : { admin: false } — un responsable ne peut pas s'attribuer un nœud déjà
+    // possédé par un autre espace (voir verifierNoeuds ci-dessous). Seul l'administrateur de la carte le peut.
+    try { modifier(code, c, auteur, { admin: false }); } catch (err) { throw new Error(err.message.replace(/(à|par) l’espace « .*? »/, '$1 un autre espace')); }
     return { ok: true };
   }
-  // Numéros des nœuds d'une liste. Un nœud peut être attribué à plusieurs espaces.
-  function verifierNoeuds(code, liste) {
+  // Numéros des nœuds d'une liste.
+  // correction (sécurité I2) : avant, un responsable d'espace pouvait, via /api/secours/:code/noeuds, s'attribuer
+  // n'importe quel numéro de nœud de la carte sans aucune vérification — y compris celui d'un autre espace Secours
+  // ou d'un membre ADRASEC, détournant alors ses messages et points de passage vers son propre espace. Le commentaire
+  // d'en-tête de ce fichier ("l'administrateur de la carte... attribue les nœuds") confirme que ceci n'était pas
+  // voulu pour les responsables. Seul l'administrateur de la carte (routes /api/secours-admin/..., admin=true)
+  // peut désormais attribuer un nœud déjà possédé par un autre espace (partage volontaire, décidé par lui) ;
+  // un responsable (admin=false) ne peut choisir qu'un nœud libre ou déjà dans son propre espace.
+  function verifierNoeuds(code, liste, admin = true) {
     const nums = (Array.isArray(liste) ? liste : String(liste || '').split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean).map(numeroNoeud);
+    if (!admin) for (const n of nums) if (possesseurs(n).some((e) => e.code !== code)) throw new Error(`Le nœud ${idNoeud(n)} appartient déjà à un autre espace : seul l’administrateur de la carte peut le partager`);
     return nums;
   }
   function creer(b, auteur) {
@@ -1001,18 +1016,18 @@ function creerSecours({ config, journal = () => {}, positionDe = () => null, nom
     journal(`[Secours] espace « ${nom} » (${code}, ${b.genre.toUpperCase()}) créé par ${auteur}`);
     return e.decrire();
   }
-  function modifier(code, b, auteur) {
+  function modifier(code, b, auteur, { admin = true } = {}) {
     const e = espace(code);
     if (!e) throw new Error('Espace inconnu');
     if (b.nom !== undefined) e.reglages({ nom: b.nom });
-    if (b.noeuds !== undefined) { e.definirNoeuds(verifierNoeuds(e.code, b.noeuds), auteur); journal(`[Secours] nœuds de l’espace ${e.code} redéfinis par ${auteur} (${e.noeudsAttribues().length})`); }
+    if (b.noeuds !== undefined) { e.definirNoeuds(verifierNoeuds(e.code, b.noeuds, admin), auteur); journal(`[Secours] nœuds de l’espace ${e.code} redéfinis par ${auteur} (${e.noeudsAttribues().length})`); }
     // Organisations de l'espace : { nom, couleur } (nouvelle), { id, nom… } ou { id, supprimer }
     let organisation = null;
     if (b.organisation) organisation = e.majOrganisation(b.organisation.id || null, b.organisation);
     // Nœuds choisis dans la liste de la carte : { noeuds, organisation } (identifiant d'organisation, ou « nouvelle »
     // pour celle créée dans le même appel)
     const org = (v) => (v === 'nouvelle' ? (organisation || {}).id || null : v || null);
-    if (b.attribuer) { const n = e.attribuer(verifierNoeuds(e.code, b.attribuer.noeuds || []), org(b.attribuer.organisation), auteur); journal(`[Secours] ${n.length} nœud(s) attribué(s) à l’espace ${e.code} par ${auteur}`); }
+    if (b.attribuer) { const n = e.attribuer(verifierNoeuds(e.code, b.attribuer.noeuds || [], admin), org(b.attribuer.organisation), auteur); journal(`[Secours] ${n.length} nœud(s) attribué(s) à l’espace ${e.code} par ${auteur}`); }
     if (b.retirer) { const n = e.retirerNoeuds(b.retirer); journal(`[Secours] ${n.length} nœud(s) retiré(s) de l’espace ${e.code} par ${auteur}`); }
     if (b.attendre) {
       const nom = txt(b.attendre.nom, 12);
