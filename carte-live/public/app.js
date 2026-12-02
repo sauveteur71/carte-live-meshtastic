@@ -6823,7 +6823,9 @@ function brancherInterface() {
   installerTiroir();
   { const b = $('#outil-passerelle'); if (b) { b.hidden = !(etat.config.passerelleDispo && etat.admin); b.onclick = () => { b.closest('details').open = false; ouvrirPasserelle(); }; } }
   installerFicheTiroir();
-  appliquerTheme(lireLs('carte_live_theme_clair', false));
+  // Pas encore de choix enregistré par ce visiteur : on part de la préférence du navigateur / système
+  // (prefers-color-scheme), plutôt que d'imposer le thème sombre par défaut.
+  { const mem = lireLs('carte_live_theme_clair', null); appliquerTheme(mem === null ? matchMedia('(prefers-color-scheme: light)').matches : mem); }
   { const b = $('#outil-theme'); if (b) b.onclick = () => appliquerTheme(!document.body.classList.contains('theme-clair')); }
   { const b = $('#outil-installer'); if (b) b.onclick = async () => { if (!invitationInstall) return; invitationInstall.prompt(); await invitationInstall.userChoice.catch(() => null); invitationInstall = null; b.hidden = true; }; }
   $('#replier').onclick = () => { $('#panneau').classList.add('replie'); $('#deplier').hidden = false; document.body.classList.add('panneau-replie'); };
@@ -7362,11 +7364,18 @@ function installerFicheTiroir() {
   });
 }
 
-// ---- Thème clair à fort contraste (plein soleil), choisi dans Outils, gardé dans ce navigateur ----
+// ---- Thème clair à fort contraste (plein soleil), choisi dans Outils ou près du sélecteur de langue, gardé
+// dans ce navigateur ---------------------------------------------------------------------------------------
 function appliquerTheme(clair) {
   document.body.classList.toggle('theme-clair', clair);
   ecrireLs('carte_live_theme_clair', clair);
   const b = $('#outil-theme'); if (b) b.textContent = clair ? '🌙 Thème sombre' : '☀️ Thème clair (plein soleil)';
+  // Bouton unique (icône seule), posé juste à côté du sélecteur de langue (accueil et hub des réglages)
+  document.querySelectorAll('.bouton-theme').forEach((bt) => {
+    bt.textContent = clair ? '🌙' : '☀️';
+    const libelle = clair ? 'Passer au thème sombre' : 'Passer au thème clair (plein soleil)';
+    bt.title = libelle; bt.setAttribute('aria-label', libelle);
+  });
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = clair ? '#ffffff' : '#0f172a';
 }
 // Installer l'appli (Android, Chrome, Edge) : bouton dans Outils quand le navigateur le propose

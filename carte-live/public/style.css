@@ -1434,6 +1434,9 @@ body[data-niveau="simple"] [data-niveau="operateur"], body[data-niveau="simple"]
 .ligne-reglage:hover, .ligne-reglage:focus-visible { border-color: var(--accent); }
 .ligne-reglage .ic { font-size: 19px; text-align: center; } .ligne-reglage small { display: block; color: var(--doux); font-size: 11.5px; } .ligne-reglage .chevron { color: var(--doux); font-size: 18px; }
 .bloc-affichage { padding: 9px 10px; border-radius: 9px; border: 1px solid var(--bord); }
+.ligne-langue-theme { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Bouton unique thème clair / sombre (icône seule, à côté du sélecteur de langue) */
+.bouton-theme { width: 34px; padding: 0; font-size: 16px; line-height: 1; flex: none; }
 .aide h2 { font-size: 18px; } .aide h3 { font-size: 15px; margin-top: 14px; } .aide p, .aide li { line-height: 1.5; } .aide pre { white-space: pre-wrap; word-break: break-word; background: rgba(0,0,0,.35); padding: 8px; border-radius: 6px; font-size: 12px; } .aide a { color: var(--accent); }
 .bulle-visite { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); z-index: 4000; width: min(420px, calc(100vw - 28px)); background: #0f172a; color: #f8fafc; border: 2px solid #fbbf24; border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
 .bulle-visite p { margin: 6px 0 10px; line-height: 1.45; }
