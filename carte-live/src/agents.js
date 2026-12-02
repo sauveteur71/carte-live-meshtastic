@@ -109,7 +109,13 @@ function creerAgents(config, { surArrivee, surDirect } = {}) {
     s.on('data', surDonnees);
   });
   serveur.on('error', (e) => journal(`écoute du port ${port} impossible : ${e.message}`));
-  serveur.listen(port, () => journal(`en attente des agents sur le port ${port}`));
+  // correction (sécurité mineure, déploiement) : ce port écoute en clair (pas de TLS), protégé seulement par le
+  // code secret échangé à la connexion — pensé pour rester dans Tailscale ou le réseau local, jamais ouvert sur
+  // Internet. Sans adresse précisée, Node écoute sur toutes les interfaces par défaut : AGENTS_HOTE permet de la
+  // restreindre (ex. l'adresse Tailscale seule) sans rien changer pour qui ne la définit pas.
+  const hote = process.env.AGENTS_HOTE || undefined;
+  if (!hote) journal(`port ${port} ouvert sur toutes les interfaces (code secret requis) : à garder dans Tailscale ou le réseau local, jamais exposé tel quel sur Internet (voir AGENTS_HOTE pour le restreindre)`);
+  serveur.listen(port, hote, () => journal(`en attente des agents sur le port ${port}${hote ? ` (${hote})` : ''}`));
 
   return {
     port,
