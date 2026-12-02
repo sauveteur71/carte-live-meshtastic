@@ -1468,6 +1468,7 @@ async function mcBrancherUsb(portDonne) {
     const ecrivain = port.writable.getWriter();
     mc.nav.ecrivain = ecrivain;
     mc.nav.ws = await mcOuvrirWs('USB', (o) => ecrivain.write(o).catch(() => {}));
+    if (typeof usbMemoriserConnu === 'function') usbMemoriserConnu(port); // relié (à la main ou tout seul) : la prochaine fois, instantané
     mcMajNav('relie');
     (async () => {
       const lecteur = port.readable.getReader();

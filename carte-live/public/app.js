@@ -7967,6 +7967,7 @@ async function brancherUsb(portDonne) {
     await new Promise((r) => setTimeout(r, 1500));
     moduleNav.ws = await ouvrirWsModule(nom, 'USB' + (info.usbVendorId ? ' ' + info.usbVendorId.toString(16) + ':' + (info.usbProductId || 0).toString(16) : ''), (octets) => ecrivain.write(octets).catch(() => {}));
     moduleNav.nom = 'Module USB de ce PC';
+    usbMemoriserConnu(port); // relié (à la main ou tout seul) : la prochaine fois, la connexion automatique sera instantanée
     if (!portDonne) annonce('🔌 Module USB relié à la carte : gardez cet onglet ouvert', 'ok');
     moduleNav.hote = 'agent-' + nom.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     majModuleNav('relie');
@@ -8086,6 +8087,70 @@ const CLE_USB_AUTO = 'carte_live_usb_auto', CLE_USB_AUTO_ROLE = 'carte_live_usb_
 const usbAuto = { actif: lireLs(CLE_USB_AUTO, true) !== false, role: lireLs(CLE_USB_AUTO_ROLE, 'principal') === 'ecoute' ? 'ecoute' : 'principal', meneur: false, file: Promise.resolve() };
 const portPrisParLaPage = (port) => moduleNav.port === port || (typeof mc !== 'undefined' && mc.nav && mc.nav.port === port);
 const usbAutoPossible = () => usbAuto.actif && usbAuto.meneur && 'serial' in navigator && window.isSecureContext && !!etat.admin && !etat.consultation && !etat.demo;
+// Modules déjà reconnus par cette carte sur ce PC (empreinte USB vendorId:productId) : pour ceux-là, la
+// connexion automatique reste instantanée (relais qui redémarre, par exemple). Un module JAMAIS relié
+// avant (ni à la main, ni tout seul) demande d'abord confirmation : sinon, branché pour un tout autre usage
+// (le flasher avec un autre outil, par exemple), la carte prend le port sans prévenir et le verrouille —
+// retour terrain d'un testeur, voir usbConfirmerNouveau().
+const CLE_USB_CONNUS = 'carte_live_usb_connus';
+function usbEmpreinte(port) {
+  const info = port.getInfo ? port.getInfo() : {};
+  return info.usbVendorId != null ? `${info.usbVendorId}:${info.usbProductId || 0}` : null;
+}
+function usbMemoriserConnu(port) {
+  const emp = usbEmpreinte(port); if (!emp) return;
+  const connus = lireLs(CLE_USB_CONNUS, []);
+  if (!connus.includes(emp)) ecrireLs(CLE_USB_CONNUS, [...connus, emp].slice(-20));
+}
+// true si le module n'a pas d'empreinte USB lisible (on ne bloque pas, faute d'info) ou a déjà été relié avant.
+function usbDejaConnu(port) {
+  const emp = usbEmpreinte(port);
+  return !emp || lireLs(CLE_USB_CONNUS, []).includes(emp);
+}
+// Empreintes refusées une fois pendant cette session de navigateur : on ne redemande pas tant que la page reste ouverte.
+const usbAutoIgnores = new Set();
+// Confirmation avant de relier tout seul un module jamais vu : compte à rebours annulable (6 s, le temps de
+// voir passer la notification), avec une sortie immédiate vers « désactiver » directement dans le message —
+// le réglage pour ça était jusque-là caché dans le panneau « Connecter un module ». Résout à true (on relie
+// le module) ou false (on le laisse tranquille).
+function usbConfirmerNouveau() {
+  return new Promise((resoudre) => {
+    let z = document.getElementById('annonces');
+    if (!z) { z = document.createElement('div'); z.id = 'annonces'; z.setAttribute('aria-live', 'polite'); document.body.appendChild(z); }
+    const d = document.createElement('div');
+    d.className = 'annonce info';
+    let reste = 6;
+    const rendre = () => {
+      d.innerHTML = `🔌 Nouveau module USB détecté sur ce PC. Connexion automatique dans ${reste} s…
+        <div class="actions-prop">
+          <button type="button" class="mini principal" data-usb-conf="go">Relier maintenant</button>
+          <button type="button" class="mini" data-usb-conf="non">Laisser ce module tranquille</button>
+          <button type="button" class="mini" data-usb-conf="off">🔁 Désactiver la connexion automatique</button>
+        </div>`;
+    };
+    rendre();
+    const finir = (r) => { clearInterval(t); d.remove(); resoudre(r); };
+    const t = setInterval(() => { reste--; if (reste <= 0) { finir(true); return; } rendre(); }, 1000);
+    d.onclick = (ev) => {
+      const b = ev.target.closest('[data-usb-conf]'); if (!b) return;
+      if (b.dataset.usbConf === 'go') finir(true);
+      else if (b.dataset.usbConf === 'non') finir(false);
+      else if (b.dataset.usbConf === 'off') {
+        usbAuto.actif = false; ecrireLs(CLE_USB_AUTO, false);
+        annonce('🔁 Connexion automatique désactivée : branchez le module avec « Brancher en USB » quand vous en avez besoin', 'ok');
+        finir(false);
+      }
+    };
+    z.appendChild(d);
+  });
+}
+// Après une connexion automatique réussie en mode principal (celle qui verrouille le port) : une porte de
+// sortie rapide et cliquable, pas seulement la case cachée dans « Connecter un module ».
+function usbEchappatoireAuto() {
+  annonce('🔁 Pas vous ? Cliquez ici pour que la carte ne relie plus les modules USB de ce PC toute seule', 'info',
+    () => { usbAuto.actif = false; ecrireLs(CLE_USB_AUTO, false); annonce('🔁 Connexion automatique désactivée', 'ok'); },
+    'Désactiver la connexion automatique', 12000);
+}
 function relierUsbAuto(port) {
   usbAuto.file = usbAuto.file.then(() => relierUsbAutoUn(port)).catch(() => {});
   return usbAuto.file;
@@ -8095,6 +8160,15 @@ async function relierUsbAutoUn(port) {
   await new Promise((r) => setTimeout(r, 1200)); // le module démarre juste après le branchement
   if (!usbAutoPossible() || portPrisParLaPage(port) || port.readable) return;
   try { if (!(await navigator.serial.getPorts()).includes(port)) return; } catch { return; } // débranché entre-temps
+  // Module jamais relié à cette carte sur ce PC (ni à la main, ni tout seul) : on confirme avant d'ouvrir le
+  // port, qui le verrouillerait déjà pendant la reconnaissance. Un module déjà connu reste instantané.
+  if (!usbDejaConnu(port)) {
+    const empreinte = usbEmpreinte(port);
+    if (empreinte && usbAutoIgnores.has(empreinte)) return; // déjà refusé cette session, on ne redemande pas
+    const continuer = await usbConfirmerNouveau();
+    if (!usbAutoPossible() || portPrisParLaPage(port) || port.readable) return; // débranché ou repris entre-temps
+    if (!continuer) { if (empreinte) usbAutoIgnores.add(empreinte); return; }
+  }
   let r;
   try { r = await reconnaitreUsb(port); } catch (e) {
     // Port déjà pris par une autre appli (Meshtastic, MeshCore, agent, autre navigateur) : on le laisse sans rien dire
@@ -8102,6 +8176,7 @@ async function relierUsbAutoUn(port) {
     return;
   }
   if (!r.type) { annonce('🔌 Module USB branché, mais il ne répond ni comme Meshtastic ni comme companion MeshCore (firmware répéteur, room server ou « companion BLE » ?)', 'erreur'); return; }
+  usbMemoriserConnu(port);
   const role = usbAuto.role, enEcoute = role === 'ecoute' ? ' (en écoute)' : '';
   if (r.type === 'meshcore') {
     if (!mcActif()) { annonce('🔌 Companion MeshCore branché, mais MeshCore n’est pas activé dans cette carte', 'erreur'); return; }
@@ -8110,12 +8185,14 @@ async function relierUsbAutoUn(port) {
     await mcBrancherUsb(port);
     const ok = mc.nav.etat === 'relie';
     annonce(ok ? `🔌 Companion MeshCore relié à la carte${enEcoute}` : '🔌 Companion MeshCore : ' + (mc.nav.erreur || 'échec de la liaison'), ok ? 'ok' : 'erreur');
+    if (ok) usbEchappatoireAuto();
   } else {
     if (moduleNav.etat === 'relie' || moduleNav.etat === 'connexion') { annonce('🔌 Module Meshtastic branché : un autre est déjà relié par cette page, débranchez-le d’abord'); return; }
     moduleNav.role = role;
     await brancherUsb(port);
     const ok = moduleNav.etat === 'relie';
     annonce(ok ? `🔌 Module Meshtastic relié à la carte${role === 'ecoute' ? enEcoute : ' comme module principal'}` : '🔌 Module Meshtastic : ' + (moduleNav.erreur || 'échec de la liaison'), ok ? 'ok' : 'erreur');
+    if (ok) usbEchappatoireAuto();
   }
 }
 async function chercherUsbAuto() {
