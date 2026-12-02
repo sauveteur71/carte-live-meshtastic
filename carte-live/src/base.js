@@ -175,6 +175,11 @@ function creerStockage(fichier) {
     licencie: db.prepare('UPDATE noeuds SET licencie = ? WHERE num = ?'),
     clePublique: db.prepare('UPDATE noeuds SET cle_publique = ? WHERE num = ? AND cle_publique IS NOT ?'),
     liens: db.prepare('SELECT * FROM liens WHERE dernier_vu >= ?'),
+    // correction (perf/sécurité mineure) : détail d'un nœud (route publique) — avant, reseau.js relisait TOUTE
+    // la table liens() puis filtrait en JS, à chaque appel : un visiteur anonyme répétant la requête lisait donc
+    // en boucle la table entière. L'index idx_liens_b (plus bas dans ce fichier) existait déjà pour cette
+    // requête, mais rien ne l'utilisait encore.
+    liensNoeud: db.prepare('SELECT * FROM liens WHERE dernier_vu >= ? AND (a = ? OR b = ?)'),
     paquetsRecents: db.prepare(`SELECT p.*, (SELECT json_group_array(json_object('passerelle', r.passerelle, 'snr', r.snr, 'rssi', r.rssi, 'sauts', r.sauts))
         FROM receptions r WHERE r.paquet = p.rowid) AS receptions FROM paquets p ORDER BY p.heure DESC LIMIT ?`),
     histoTelemetrieNoeud: db.prepare('SELECT heure, batterie, tension, canal, emission, temperature FROM telemetrie WHERE num = ? AND heure >= ? ORDER BY heure'),

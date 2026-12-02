@@ -43,6 +43,7 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
       PRIMARY KEY (a, b, source)
     );
     CREATE INDEX IF NOT EXISTS idx_mc_liens_heure ON mc_liens(dernier_vu);
+    CREATE INDEX IF NOT EXISTS idx_mc_liens_b ON mc_liens(b);
     -- Messages : reçus (canaux déchiffrés, messages directs du companion) et envoyés depuis la carte
     CREATE TABLE IF NOT EXISTS mc_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, heure INTEGER, sens TEXT, genre TEXT, canal TEXT, index_canal INTEGER,
@@ -94,6 +95,9 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
           nb = mc_liens.nb + 1, dernier_vu = MAX(mc_liens.dernier_vu, excluded.dernier_vu),
           distance_km = excluded.distance_km, suspect = excluded.suspect`),
     liens: db.prepare('SELECT * FROM mc_liens WHERE dernier_vu >= ?'),
+    // correction (perf/sécurité mineure, même correction que reseau.js) : détail d'un nœud, route publique —
+    // avant, toute la table mc_liens était relue et filtrée en JS à chaque appel.
+    liensNoeud: db.prepare('SELECT * FROM mc_liens WHERE dernier_vu >= ? AND (a = ? OR b = ?)'),
     paquets: db.prepare(`SELECT p.*, (SELECT COUNT(DISTINCT r.observateur) FROM mc_receptions r WHERE r.paquet = p.rowid) AS nb_observateurs
         FROM mc_paquets p ORDER BY p.heure DESC LIMIT ?`),
     paquetsType: db.prepare(`SELECT p.*, (SELECT COUNT(DISTINCT r.observateur) FROM mc_receptions r WHERE r.paquet = p.rowid) AS nb_observateurs
@@ -387,7 +391,7 @@ function creerReseauMc(db, config, canauxInitiaux, journal = () => {}) {
     if (!n) return null;
     const maintenant = Date.now();
     const depuis = maintenant - config.retentionJours * 86400000;
-    const tous = q.liens.all(depuis).filter((l) => l.a === n.cle || l.b === n.cle);
+    const tous = q.liensNoeud.all(depuis, n.cle, n.cle);
     const voisins = new Map();
     for (const l of tous) {
       const autre = l.a === n.cle ? l.b : l.a;

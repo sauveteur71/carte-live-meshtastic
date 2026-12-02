@@ -360,6 +360,13 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
   // bougé, n'est pas concerné : sa position est réglée à la main.
   const gps = new Map(); // num -> { fix, recu, sats, figes, lat, lon }
   const FIGE_MS = 30 * 60000;
+  // correction (sécurité/robustesse mineure) : rien ne retirait jamais une entrée de cette Map, même pour un
+  // nœud renuméroté (firmware 2.8) ou qui a disparu depuis longtemps — fuite mémoire lente mais illimitée sur
+  // une carte restée en service des mois. Purge peu coûteuse, au rythme de la rétention déjà configurée.
+  setInterval(() => {
+    const limite = Date.now() - config.retentionJours * 86400000;
+    for (const [num, g] of gps) if (g.recu < limite) gps.delete(num);
+  }, 6 * 3600000).unref();
   function suivreGps(num, p, heure) {
     if (!p.heureFix) return;
     const g = gps.get(num) || { figes: 0 };
@@ -527,7 +534,7 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
     if (!n) return null;
     const maintenant = Date.now();
     const depuis = maintenant - config.retentionJours * 86400000;
-    const tousLiens = q.liens.all(depuis).filter((l) => l.a === num || l.b === num);
+    const tousLiens = q.liensNoeud.all(depuis, num, num);
     const totalObs = tousLiens.reduce((t, l) => t + l.nb, 0) || 1;
     const voisins = new Map();
     for (const l of tousLiens) {
