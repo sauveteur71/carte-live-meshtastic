@@ -64,9 +64,13 @@ function valeurValide(p, v) {
   return String(n);
 }
 // Liste « neighbors » : une ligne par voisin « préfixe:horodatage:snr×4 »
+// L'horodatage vient du répéteur lui-même : s'il n'a jamais reçu l'heure (pas de GPS, pas d'horloge réseau),
+// son horloge interne reste proche de l'origine (1970) et le calcul donnerait un « il y a X jours » absurde
+// (des dizaines de milliers de jours). On ignore alors cette valeur plutôt que d'afficher une durée fausse.
+const EPOQUE_MIN_VALIDE = 1577836800; // 2020-01-01, en secondes : avant ça, l'horodatage n'est pas crédible
 function lireVoisins(t) {
   return String(t || '').split(/\r?\n/).map((l) => l.trim().replace(/^>\s?/, '')).map((l) => /^([0-9A-Fa-f]{2,64}):(\d+):(-?\d+)/.exec(l)).filter(Boolean)
-    .map((m) => ({ prefixe: m[1].toUpperCase(), vu: Number(m[2]) * 1000 || null, snr: Number(m[3]) / 4 }));
+    .map((m) => { const s = Number(m[2]); return { prefixe: m[1].toUpperCase(), vu: s >= EPOQUE_MIN_VALIDE ? s * 1000 : null, snr: Number(m[3]) / 4 }; });
 }
 
 // Actions sur les régions (firmware répéteur 1.10+) : put, remove, allowf, denyf, home, default, def (arbre en une ligne)
