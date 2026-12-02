@@ -5581,7 +5581,7 @@ process.on('unhandledRejection', (e) => { console.error(new Date().toISOString()
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     journal('Arrêt…');
-    try { secteursAlerte.arreter(); urgence.arreter(); } catch { /* rien à enregistrer */ }
+    try { secteursAlerte.arreter(); urgence.arreter(); anomaliesTrafic.arreter(); } catch { /* rien à enregistrer */ }
     publicateurMc.fermer();
     clientMqtt.end(true);
     stockage.db.close();
