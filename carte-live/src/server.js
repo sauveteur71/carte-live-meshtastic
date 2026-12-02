@@ -243,7 +243,7 @@ function pageVersionnee(fichier) {
   }
   return pagesVersionnees.get(fichier);
 }
-const NOMS_PAGES = { 'index.html': 'carte', 'publique.html': 'page publique', 'rejoindre.html': 'rejoindre', 'adrasec.html': 'ADRASEC', 'secours.html': 'secours', 'terrain.html': 'lien terrain' };
+const NOMS_PAGES = { 'index.html': 'carte', 'publique.html': 'page publique', 'rejoindre.html': 'rejoindre', 'adrasec.html': 'ADRASEC', 'secours.html': 'secours', 'terrain.html': 'lien terrain', 'preparation.html': 'préparation black-out' };
 const envoyerPage = (fichier) => (req, res) => {
   try { frequentation.noter(req, /CarteLiveAndroid/.test(req.get('user-agent') || '') ? 'appli Android' : NOMS_PAGES[fichier] || fichier.replace(/\.html$/, '')); } catch { /* comptage sans importance */ }
   res.set('Cache-Control', 'no-cache').type('html').send(pageVersionnee(fichier));
@@ -4530,6 +4530,10 @@ const routeAdrasec = (f, { admin = false, licencie = false } = {}) => async (req
 };
 app.get('/adrasec', envoyerPage('adrasec.html'));
 app.get('/adrasec.html', envoyerPage('adrasec.html'));
+// Page publique « Se préparer à un black-out ou une catastrophe » : contenu fixe, écrit une fois, jamais modifié
+// par l'administrateur (contrairement à /rejoindre) ; accessible sans connexion, comme la carte publique elle-même.
+app.get('/preparation', envoyerPage('preparation.html'));
+app.get('/preparation.html', envoyerPage('preparation.html'));
 app.get('/api/adrasec/acces', (req, res) => {
   const u = utilisateur(req), dm = adrasec.demandeDe(u), mien = adrasec.groupeDe(u);
   res.set('Cache-Control', 'no-store').json({ nom: mien ? adrasec.nomGroupe(mien) : 'ADRASEC', actif: adrasec.actif(), connecte: !!u, identifiant: u ? u.identifiant : null, indicatif: u ? u.indicatif || null : null,

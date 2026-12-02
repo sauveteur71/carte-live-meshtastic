@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Se préparer à un black-out ou une catastrophe</title>
+  <meta name="description" content="Signes avant-coureurs, kit 72 heures, communications de secours et checklist avant / pendant / après une coupure généralisée ou une catastrophe.">
+  <style>
+    :root { --fond: #070b10; --surface: #0f1922; --surface-2: #13202b; --bord: #2b3a47; --texte: #f2f6f8; --doux: #b9c6d1; --accent: #2ee6c0; --live: #ff8a1f; --attention: #ffb547; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    a { color: var(--accent); } a:hover, a:focus-visible { color: #8af5df; }
+    a:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+    header.tete { display: flex; align-items: center; gap: 18px; margin: 8px 0 20px; }
+    header.tete img { width: 56px; height: 62px; flex: none; }
+    h1 { font-size: clamp(24px, 5vw, 34px); line-height: 1.15; margin: 0; letter-spacing: -.4px; }
+    .sous { color: var(--doux); margin: 6px 0 0; }
+    h2 { font-size: 20px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+    h2 .ic { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(46, 230, 192, .14); color: var(--accent); flex: none; }
+    h2 .ic svg { width: 20px; height: 20px; }
+    section { background: var(--surface); border: 1px solid var(--bord); border-radius: 14px; padding: 20px; margin: 0 0 16px; }
+    section.intro { background: var(--surface-2); }
+    h3 { font-size: 14px; margin: 16px 0 6px; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; display: flex; align-items: center; gap: 8px; }
+    h3 .ic { width: 18px; height: 18px; color: var(--accent); flex: none; }
+    h3:first-of-type { margin-top: 2px; }
+    p { margin: 6px 0; }
+    ul, ol { margin: 6px 0; padding-left: 22px; }
+    li { margin: 4px 0; }
+    .note { color: var(--doux); font-size: 14px; }
+    .alerte { border: 1px solid var(--attention); background: rgba(255, 181, 71, .08); border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
+    .grille-kit { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 8px; align-items: start; }
+    .grille-kit > div { background: var(--surface-2); border: 1px solid var(--bord); border-radius: 10px; padding: 12px 14px; }
+    .boutons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .bouton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--bord); background: #16232f; color: var(--texte); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .bouton.principal { background: var(--accent); color: #06120f; border-color: var(--accent); }
+    .bouton.don { background: var(--live); color: #1a0d00; border-color: var(--live); }
+    .sources { list-style: none; margin: 8px 0 0; padding: 0; }
+    .sources li { margin: 7px 0; word-break: break-word; }
+    .sources a { display: inline-block; }
+    footer { color: var(--doux); font-size: 13px; text-align: center; margin-top: 24px; }
+    @media print {
+      :root { --fond: #fff; --surface: #fff; --surface-2: #f3f3f3; --bord: #999; --texte: #000; --doux: #333; --accent: #0a6f5c; }
+      .boutons { display: none; } section { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="tete">
+      <img src="/symbole.svg" alt="">
+      <div>
+        <h1>Que faire en cas de black-out ou de catastrophe</h1>
+        <p class="sous">Être autonome 72 heures, sans réseau mobile, sans internet et sans électricité</p>
+      </div>
+    </header>
+
+    <section class="intro" translate="no">
+      <p>La carte live se positionne comme un outil de résilience et de communication de crise. Cette page en est
+        le prolongement pédagogique&nbsp;: elle donne un socle de préparation générale (matériel, comportements),
+        avant même de parler de réseau radio maillé — qui vient ensuite comme brique de communication
+        complémentaire quand les réseaux mobiles et internet tombent.</p>
+      <p class="note">Objectif affiché&nbsp;: être autonome 72&nbsp;heures chez soi, sans compter sur internet, le
+        réseau mobile ou les commerces — c'est le repère utilisé par les guides officiels français.</p>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/></svg></span>Les signes avant-coureurs</h2>
+      <ul translate="no">
+        <li>Vigilance météo orange/rouge (tempête, grand froid, canicule) — cause la plus fréquente de coupure
+          électrique prolongée.</li>
+        <li>Alerte de la préfecture ou de la mairie (consignes locales, évacuation, centres d'accueil).</li>
+        <li>Tension connue sur le réseau électrique (RTE/Enedis) en période de pointe hivernale.</li>
+        <li>Risque industriel, sanitaire ou cyberattaque visant des infrastructures (moins fréquent, mais à ne pas
+          exclure).</li>
+      </ul>
+      <p class="note" translate="no">Source&nbsp;: Météo-France, préfecture du département, RTE/Enedis.</p>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M8.5 12l2 2 4-4"/><path d="M8 17h6"/></svg></span>Le kit 72 heures — matériel minimum à avoir chez soi</h2>
+      <p translate="no">Un kit fixe à la maison, accessible, au sec, vérifié au moins une fois par an. Idéalement
+        complété par un sac d'évacuation prêt à emporter.</p>
+      <div class="grille-kit">
+        <div translate="no">
+          <h3><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="14" rx="2"/><path d="M10 7V4h4v3"/><circle cx="12" cy="4" r="1"/><path d="M5 13h14M9 10v4M15 10v4"/></svg></span>Eau et alimentation</h3>
+          <ul>
+            <li>6&nbsp;litres d'eau potable par personne (bouteilles scellées).</li>
+            <li>Nourriture non périssable, sans cuisson nécessaire&nbsp;: conserves, biscuits, compotes, barres
+              céréalières, nourriture pour bébés/animaux si besoin.</li>
+            <li>Ouvre-boîte manuel, couteau multifonction, gobelets et couverts.</li>
+          </ul>
+        </div>
+        <div translate="no">
+          <h3><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l1 3-2 2H10L8 5z"/><rect x="7" y="7" width="10" height="13" rx="2"/><path d="M19 9h2M19 13h2M19 17h2"/></svg></span>Lumière, chauffage et énergie</h3>
+          <ul>
+            <li>Lampe frontale ou lampe de poche + piles de rechange&nbsp;; une lampe à dynamo en complément.</li>
+            <li>Bougies, briquet ou allumettes — toujours sous surveillance.</li>
+            <li>Radio à piles ou à dynamo, avec piles de rechange, pour suivre les consignes officielles quand
+              internet et le mobile tombent.</li>
+            <li>Batterie externe chargée, câbles, éventuellement un petit panneau solaire de secours.</li>
+            <li>Argent liquide en petites coupures (distributeurs et paiements électroniques peuvent être
+              indisponibles).</li>
+            <li>Couvertures, vêtements chauds, isolation des pièces — jamais de barbecue, groupe électrogène ou
+              chauffage de fortune à l'intérieur (intoxication au monoxyde de carbone).</li>
+          </ul>
+        </div>
+        <div translate="no">
+          <h3><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><path d="M12 12v5M9.5 14.5h5"/></svg></span>Santé et sécurité</h3>
+          <ul>
+            <li>Trousse de premiers secours&nbsp;: pansements, compresses, désinfectant, gants, antiseptique.</li>
+            <li>Médicaments habituels pour plusieurs jours + copie des ordonnances.</li>
+            <li>Lunettes de secours si besoin.</li>
+            <li>Couverture de survie, chaussures solides.</li>
+            <li>Extincteur adapté et détecteur de fumée en état de marche.</li>
+          </ul>
+        </div>
+        <div translate="no">
+          <h3><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4"/><path d="M9.5 12h7M9.5 15h7M9.5 18h4"/></svg></span>Documents et organisation</h3>
+          <ul>
+            <li>Photocopies ou versions hors ligne des papiers essentiels (identité, assurance, ordonnances,
+              contacts) dans une pochette étanche.</li>
+            <li>Double des clés maison/voiture.</li>
+            <li>Liste écrite des contacts familiaux, voisins, médecin, urgences.</li>
+            <li>Un plan simple&nbsp;: qui récupère les enfants, où se retrouver si séparés, comment couper
+              gaz/eau/électricité.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V10"/><path d="M8 22h8"/><path d="M9 14l3-4 3 4"/><path d="M7 7a7 7 0 0 1 10 0M4.5 4.5a10.5 10.5 0 0 1 15 0"/></svg></span>Communications de secours&nbsp;: au-delà de la radio à piles</h2>
+      <p translate="no">Les guides officiels recommandent une radio à piles pour écouter les consignes —
+        indispensable, mais à sens unique&nbsp;: elle reçoit, elle ne permet pas d'échanger avec ses proches, ses
+        voisins ou les secours une fois le réseau mobile et internet coupés.</p>
+      <p translate="no">C'est là qu'un réseau radio maillé (LoRa, Meshtastic, MeshCore) apporte une brique
+        complémentaire&nbsp;:</p>
+      <ul translate="no">
+        <li>Il fonctionne sans infrastructure télécom et sans électricité du réseau&nbsp;: chaque nœud est
+          autonome (batterie, panneau solaire).</li>
+        <li>Il permet d'échanger des messages texte et des positions entre voisins, familles ou bénévoles locaux,
+          de proche en proche, sur plusieurs kilomètres.</li>
+        <li>Il peut être suivi en temps réel sur une carte (c'est l'objet de ce site)&nbsp;: qui est joignable, où
+          sont les nœuds, quelle est la couverture du secteur.</li>
+        <li>Il se prépare en amont&nbsp;: un petit boîtier (quelques dizaines d'euros) à configurer avant la
+          crise, pas pendant.</li>
+      </ul>
+      <p class="note" translate="no">Cette page n'a pas vocation à remplacer les canaux officiels (radio,
+        consignes de la préfecture) mais à donner une option de communication locale quand plus rien d'autre ne
+        passe.</p>
+      <div class="boutons">
+        <a class="bouton principal" href="/publique">🗺️ Voir la carte du réseau</a>
+        <a class="bouton" href="/rejoindre">🤝 Rejoindre le réseau</a>
+        <a class="bouton" href="https://github.com/sauveteur71/carte-live-meshtastic" target="_blank" rel="noopener">💻 Code source sur GitHub</a>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M8.5 12l2 2 4-4"/><path d="M8 17h6"/></svg></span>À faire en amont (checklist)</h2>
+      <ol translate="no">
+        <li>Constituer le kit pour 72&nbsp;heures — pas seulement une lampe et quelques piles.</li>
+        <li>Charger régulièrement téléphones, batteries externes, lampe frontale.</li>
+        <li>Garder du carburant raisonnable dans le véhicule, sans surstocker ni stocker dangereusement.</li>
+        <li>Identifier les équipements essentiels dépendant de l'électricité&nbsp;: frigo, chaudière, portail,
+          alarme, ascenseur, pompe, box internet.</li>
+        <li>Prévoir le froid&nbsp;: couvertures, vêtements chauds, isolation des pièces.</li>
+        <li>Économiser la batterie du téléphone&nbsp;: mode avion, luminosité réduite, messages plutôt qu'appels.</li>
+        <li>Ne pas partir automatiquement&nbsp;: suivre les consignes officielles — rester chez soi ou évacuer
+          dépend de la situation.</li>
+        <li>Si vous avez un nœud mesh&nbsp;: le configurer et le tester avant la crise, pas pendant.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/></svg></span>Pendant le black-out</h2>
+      <ul translate="no">
+        <li>Rester informé par radio à piles et consignes officielles.</li>
+        <li>Limiter l'ouverture du réfrigérateur et du congélateur.</li>
+        <li>Ne jamais utiliser de groupe électrogène, barbecue ou réchaud à combustion à l'intérieur.</li>
+        <li>Éviter les bougies si une lampe frontale est disponible.</li>
+        <li>Aider en priorité les personnes isolées, âgées, malades ou dépendantes d'un équipement électrique.</li>
+        <li>Si un réseau mesh local existe&nbsp;: s'en servir pour signaler sa situation et prendre des nouvelles
+          des voisins.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.5-5.8M20 12a8 8 0 0 1-13.5 5.8"/><path d="M17 3v4h-4M7 21v-4h4"/></svg></span>Après</h2>
+      <ul translate="no">
+        <li>Ne pas tout rebrancher d'un coup (pics de consommation) — rallumer progressivement.</li>
+        <li>Vérifier les denrées périssables avant consommation.</li>
+        <li>Recharger et ranger le matériel utilisé, renouveler piles/denrées consommées.</li>
+        <li>Faire un retour d'expérience rapide&nbsp;: qu'est-ce qui a manqué, qu'est-ce qui a bien fonctionné.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h5v18H6a2 2 0 0 0-2 2z"/><path d="M20 5a2 2 0 0 0-2-2h-5v18h5a2 2 0 0 1 2 2z"/></svg></span>Sources</h2>
+      <ul class="sources" translate="no">
+        <li>info.gouv.fr — Se préparer à une situation d'urgence&nbsp;: <a href="https://www.info.gouv.fr/risques/se-preparer-a-une-situation-durgence" target="_blank" rel="noopener">info.gouv.fr/risques/se-preparer-a-une-situation-durgence</a></li>
+        <li>Géorisques — Mon kit d'urgence 72H&nbsp;: <a href="https://www.georisques.gouv.fr/me-preparer-me-proteger/mon-kit-durgence-72h" target="_blank" rel="noopener">georisques.gouv.fr/me-preparer-me-proteger/mon-kit-durgence-72h</a></li>
+        <li>Ministère de la Transition écologique — Préparer son kit d'urgence 72h&nbsp;: <a href="https://www.ecologie.gouv.fr/dossiers/comprendre-risques-naturels-sen-proteger/preparer-son-kit-durgence-72-h" target="_blank" rel="noopener">ecologie.gouv.fr/dossiers/…/preparer-son-kit-durgence-72-h</a></li>
+        <li>SGDSN — Tous responsables (PDF)&nbsp;: <a href="https://www.sgdsn.gouv.fr/files/files/Publications/Tous%20responsables%20-%20Web.pdf" target="_blank" rel="noopener">sgdsn.gouv.fr — Tous responsables (PDF)</a></li>
+        <li>Sécurité civile — Ministère de l'Intérieur&nbsp;: <a href="https://www.securite-civile.interieur.gouv.fr/sites/securitecivile/files/medias/documents/2025-10/maquette-PFMS-def-EN-net.pdf" target="_blank" rel="noopener">securite-civile.interieur.gouv.fr — document PFMS (PDF)</a></li>
+        <li>RTE / Enedis — état du réseau électrique</li>
+        <li>Croix-Rouge française — premiers secours et préparation familiale</li>
+        <li>Météo-France — vigilance météo</li>
+      </ul>
+    </section>
+
+    <div class="boutons">
+      <button type="button" class="bouton" id="imprimer">🖨️ Imprimer</button>
+      <a class="bouton don" href="https://www.helloasso.com/associations/radioclub-du-velay/formulaires/2" target="_blank" rel="noopener">♥ Soutenir le projet</a>
+    </div>
+    <footer>Carte live · préparation aux coupures et catastrophes</footer>
+  </main>
+  <script src="/langue.js"></script>
+  <script>
+    document.getElementById('imprimer').onclick = () => window.print();
+  </script>
+</body>
+</html>
