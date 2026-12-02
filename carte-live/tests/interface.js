@@ -1199,7 +1199,7 @@ async function essaiSecours(navig, cookie) {
   await page.click('[data-vue="gestion"]'); await page.waitForTimeout(400);
   const gestion = await page.evaluate(() => ({ options: document.querySelectorAll('.g-option').length, rapport: !!document.querySelector('a[href$="/rapport.html"]'), macros: document.querySelector('#g-macros').value, attendu: /PS01/.test(document.querySelector('#vue-gestion').textContent), bord: document.querySelectorAll('#i-bord .tableau-bord div').length }));
   if (rep.fiches === 1 && rep.carte === 1 && rep.nouveau && rep.autre && rep.radio && rep.apres === 2 && filtre.choix === 3 && !filtre.trajet && filtre.org && filtre.filtrees === 1
-    && gestion.options === 9 && gestion.rapport && gestion.macros === 'Rejoignez le PC' && gestion.attendu && gestion.bord === 5)
+    && gestion.options === 10 && gestion.rapport && gestion.macros === 'Rejoignez le PC' && gestion.attendu && gestion.bord === 5)
     ok('page d’un espace : onglet Repères (point posé sur la carte), équipes filtrées par organisation, options et rapport dans Gestion, tableau de bord');
   else { ko('repères, organisations et options dans la page : ' + JSON.stringify({ rep, filtre, gestion })); await capture(page, 'secours-options'); }
   await page.click('[data-vue="reperes"]'); await page.waitForTimeout(300);
@@ -1210,7 +1210,7 @@ async function essaiSecours(navig, cookie) {
   else { ko('repère après Gestion : ' + JSON.stringify(apresGestion)); await capture(page, 'secours-repere-gestion'); }
   if (envoi.bloc && envoi.choix === 2 && envoi.coupe && /n’est pas connecté/.test(envoi.etat)) ok('main courante : bloc « Écrire au terrain par radio », désactivé tant que le module n’est pas connecté');
   else { ko('bloc d’envoi par radio : ' + JSON.stringify(envoi)); await capture(page, 'secours-envoi'); }
-  if (p.onglets === 5 && p.fiches === 1 && p.carte && p.reperes >= 2 && /Gestion/.test(p.gestion) && /Effectif prévu : 6 secouristes/.test(resume)) ok('page d’un espace : interventions, équipes sur la carte, effectif du dispositif');
+  if (p.onglets === 6 && p.fiches === 1 && p.carte && p.reperes >= 2 && /Gestion/.test(p.gestion) && /Effectif prévu : 6 secouristes/.test(resume)) ok('page d’un espace : interventions, équipes sur la carte, effectif du dispositif (6 onglets, dont 🆘 Alarmes)');
   else { ko('page d’un espace : ' + JSON.stringify({ p, resume })); await capture(page, 'secours-espace'); }
   // Fonds de carte (dont sombre et relief), panneau élargi à la souris, sélecteur de nœuds dans la Gestion du responsable
   const fondsDispo = await page.evaluate(() => [...document.querySelectorAll('.leaflet-control-layers label')].map((l) => l.textContent.trim()));

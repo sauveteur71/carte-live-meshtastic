@@ -155,6 +155,69 @@ test('remontées par radio : seulement les nœuds de l’espace, INTER / états 
   secours.fermer();
 });
 
+test('journal d’alarmes : marqueur 🆘 ou mot-clé, radio ou saisie à la main, acquittement', () => {
+  const { secours } = monter();
+  festival(secours); commune(secours);
+  const F = secours.espace('festival-2027'), C = secours.espace('pcs-commune');
+  const chef = F.comptes.connecter('chef.dispositif', 'motdepasse-1'), maire = C.comptes.connecter('mairie', 'motdepasse-2');
+  F.majEquipe(null, { nom: 'Binôme Alpha', genre: 'binome', noeud: idNoeud(N1) });
+
+  // Aucune alarme au départ
+  assert.deepStrictEqual(F.etat(chef).alarmes, []);
+  assert.deepStrictEqual(F.journalAlarmes(), []);
+
+  // Marqueur explicite par radio : priorité sur la lecture INTER/DISPO/FIN (le marqueur occupe le premier mot)
+  secours.texteRecu({ de: N1, texte: '🆘 chute grave, renfort nécessaire' });
+  let v = F.etat(chef);
+  assert.strictEqual(v.alarmes.length, 1, 'une alarme active');
+  assert.strictEqual(v.interventions.length, 0, 'pas lu comme une intervention malgré le mot « chute »');
+  assert.strictEqual(v.equipes[0].etat, 'disponible', 'pas lu comme un changement d’état');
+  const alarme1 = v.alarmes[0];
+  assert.strictEqual(alarme1.texte, '🆘 chute grave, renfort nécessaire');
+  assert.strictEqual(alarme1.acquittee, false);
+  assert.ok(v.mainCourante.some((m) => m.texte === alarme1.texte && m.alarme === 1));
+
+  // Mot-clé en tête (sans marqueur) : aussi reconnu comme une alarme, par radio
+  secours.texteRecu({ de: N1, texte: 'URGENCE on a besoin du poste de coordination' });
+  assert.strictEqual(F.etat(chef).alarmes.length, 2);
+
+  // Saisie à la main (poste de coordination, responsable…) : même détection
+  F.ajouterMc({ texte: '🆘 Le groupe électrogène du poste est en feu', type: 'information' }, chef);
+  assert.strictEqual(F.etat(chef).alarmes.length, 3);
+  // Un message ordinaire, même avec « urgence » au milieu d'une phrase, ne déclenche rien
+  F.ajouterMc({ texte: 'On gère la situation sans urgence excessive', type: 'information' }, chef);
+  assert.strictEqual(F.etat(chef).alarmes.length, 3);
+
+  // Acquittement : sort du bandeau actif, reste dans le journal avec qui et quand
+  const acq = F.acquitterAlarme(alarme1.id, chef);
+  assert.strictEqual(acq.acquittee, true);
+  assert.strictEqual(acq.acquittePar, 'chef.dispositif');
+  assert.ok(acq.acquitteHeure > 0);
+  v = F.etat(chef);
+  assert.strictEqual(v.alarmes.length, 2, 'retirée du bandeau actif');
+  const journal = F.journalAlarmes();
+  assert.strictEqual(journal.length, 3, 'toujours visible dans l’historique');
+  assert.ok(journal.find((a) => a.id === alarme1.id).acquittee);
+  // Acquitter deux fois ne change rien d'autre (pas d'erreur, pas d'écrasement de qui a acquitté)
+  const acq2 = F.acquitterAlarme(alarme1.id, maire);
+  assert.strictEqual(acq2.acquittePar, 'chef.dispositif');
+  assert.throws(() => F.acquitterAlarme('inconnu', chef), /Alarme inconnue/);
+
+  // Cloisonnement : rien de tout cela n'apparaît dans l'autre espace
+  assert.deepStrictEqual(C.etat(maire).alarmes, []);
+
+  // Option « Journal d'alarmes » coupée : plus aucune détection (faux positifs trop fréquents sur ce terrain), les
+  // messages repassent par la lecture normale (INTER/DISPO/FIN) sans que le marqueur ne la court-circuite
+  F.reglages({ options: { alarmes: false } });
+  secours.texteRecu({ de: N1, texte: '🆘 ceci ne doit plus créer d’alarme' });
+  F.ajouterMc({ texte: 'URGENCE non plus celui-ci', type: 'information' }, chef);
+  assert.strictEqual(F.etat(chef).alarmes.length, 2, 'toujours les 2 restées actives : rien de nouveau');
+  F.reglages({ options: { alarmes: true } });
+  secours.texteRecu({ de: N1, texte: '🆘 celle-ci est de nouveau détectée' });
+  assert.strictEqual(F.etat(chef).alarmes.length, 3);
+  secours.fermer();
+});
+
 test('envois vers le terrain : message direct aux nœuds des équipes, droits, accusés, limite', async () => {
   const { secours, radio, partis, accuses } = monter();
   secours.creer({ code: 'festival-2027', nom: 'Festival du Velay', genre: 'dps', responsable: { identifiant: 'chef.dispositif', motDePasse: 'motdepasse-1' }, noeuds: [idNoeud(N1), idNoeud(N2)] }, 'admin');
@@ -373,7 +436,7 @@ test('options de l’espace : activables par genre, messages-types, priorités, 
   const chef = F.comptes.lister()[0], maire = P.comptes.lister()[0];
   // Les repères du PCS ne sont proposés qu'à un PCS ; chaque espace règle les siennes
   assert.ok(!('couches' in F.etat(chef).options) && P.etat(maire).options.couches === true);
-  assert.deepStrictEqual(Object.keys(F.etat(chef).catalogueOptions).sort(), ['alerteRadio', 'batterie', 'canal', 'courriel', 'macros', 'points', 'priorites', 'rapport', 'trajets']);
+  assert.deepStrictEqual(Object.keys(F.etat(chef).catalogueOptions).sort(), ['alarmes', 'alerteRadio', 'batterie', 'canal', 'courriel', 'macros', 'points', 'priorites', 'rapport', 'trajets']);
   F.reglages({ options: { trajets: false, couches: true, inconnue: true } });
   assert.strictEqual(F.option('trajets'), false);
   assert.ok(!F.option('couches') && P.option('trajets'), 'option d’un autre genre ignorée ; l’autre espace n’a pas bougé');

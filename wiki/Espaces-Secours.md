@@ -64,6 +64,7 @@ C'est un rangement, pas une séparation : tous les membres de l'espace voient to
 - **👥 Équipes** : état de chaque équipe (disponible, en poste, en intervention, en pause, indisponible) et âge de sa dernière position. Un rond = position reçue du nœud ; un carré = emplacement fixe.
 - **🚩 Repères** : **🟢 Nouveau point de rassemblement**, son nom, **📍 Pointer sur la carte**. Tout l'espace le voit ; son bouton **📻 Envoyer aux équipes** le transmet par radio avec sa position et son code DFCI : « tout le monde se retrouve ici ». Au moment de l'envoi, un **mot à ajouter** est demandé (facultatif) : « repas à 12 h 30 », « rassemblement avant la relève ». Les responsables et le poste de coordination posent les repères.
 - **🗒️ Main courante** : faits, décisions, messages. Les entrées ne se modifient pas ; l'export **CSV** sert de trace après l'événement.
+- **🆘 Alarmes** : journal des messages reconnus comme une **alerte** (marqueur 🆘, ou un mot comme « SOS », « URGENCE », « SECOURS » en tout premier mot), reçus par radio ou notés à la main dans la main courante. Un bandeau rouge, visible quel que soit l'onglet ouvert, liste les alarmes **non acquittées** avec l'heure, qui ou quel nœud l'a envoyée, et un bouton **✓ Acquitter**. Acquitter note qui et quand, retire l'alarme du bandeau, mais la garde visible dans l'onglet 🆘 Alarmes (historique complet, acquittées comprises). Tout membre connecté peut acquitter : c'est volontairement ouvert à toute l'équipe, pas réservé aux responsables.
 
 Pour un **DPS**, l'onglet Équipes compare l'effectif prévu à la catégorie choisie (PAPS : 2 · DPS-PE : 4 à 12 · DPS-ME : 12 à 36 · DPS-GE : plus de 36 secouristes). C'est un **repère** : le dimensionnement réel sort de la grille d'évaluation des risques de l'association.
 
@@ -87,6 +88,7 @@ Dans **⚙️ Gestion › Options de l'espace**, le responsable active ce dont s
 | **Rapport de fin** | **⬇ Rapport de fin** : une page figée, à garder ou à imprimer, avec les équipes, les interventions (durées, positions), la main courante et les accusés radio. |
 | **Alerte si la radio de la carte tombe** | Un bandeau rouge et une ligne de main courante quand le module radio de la carte se déconnecte, puis quand il revient. |
 | **Alerte par e-mail** | Une intervention **urgente** est aussi envoyée par e-mail aux adresses choisies (5 au plus). Il faut que l'envoi d'e-mails soit réglé sur la carte (Réglages avancés › E-mail). La carte n'envoie pas de SMS : utilisez l'adresse e-mail-vers-SMS de votre opérateur ou de votre service d'alerte s'il en propose une. |
+| **Journal d'alarmes (messages prioritaires)** | Détection des messages 🆘 Alarmes (marqueur 🆘 ou mot-clé en tête). Activée par défaut ; à couper pour cet espace précis si elle déclenche trop de fausses alarmes (un mot-clé qui revient souvent dans un sens ordinaire sur ce terrain). Coupée, les messages repassent par la lecture normale (INTER, DISPO, POSTE…). |
 
 Les points de rassemblement, eux, existent dans tous les espaces.
 

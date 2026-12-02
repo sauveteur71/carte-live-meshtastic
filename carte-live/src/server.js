@@ -4449,7 +4449,7 @@ app.post('/api/secours/:code/deconnexion', (req, res) => { res.setHeader('Set-Co
 // changé (les positions des équipes, elles, sont toujours renvoyées : elles bougent sans rien écrire)
 app.get('/api/secours/:code/etat', routeSecours((req, b, e, compte) => {
   const v = e.etat(compte);
-  return String(req.query.rev || '') === String(v.rev) ? { rev: v.rev, inchange: true, equipes: v.equipes.map((q) => ({ id: q.id, position: q.position, etat: q.etat, sante: q.sante })), accuses: e.accuses(), radioConnectee: v.radio.connecte, radioTombee: v.radio.tombee } : v;
+  return String(req.query.rev || '') === String(v.rev) ? { rev: v.rev, inchange: true, equipes: v.equipes.map((q) => ({ id: q.id, position: q.position, etat: q.etat, sante: q.sante })), accuses: e.accuses(), radioConnectee: v.radio.connecte, radioTombee: v.radio.tombee, alarmes: e.alarmesActives() } : v;
 }));
 // Nœuds de l'espace : ce sont ses responsables qui les choisissent dans la liste des nœuds de la carte (⚙️ Gestion)
 app.get('/api/secours/:code/selecteur', routeSecours((req, b, e) => secours.selecteurEspace(e.code), { responsable: true }));
@@ -4490,6 +4490,12 @@ app.get('/api/secours/:code/main-courante.csv', (req, res) => {
   if (!x) return res.status(401).json({ erreur: 'Connexion à cet espace requise' });
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="main-courante-${x.espace.code}-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'no-store' }).send('﻿' + x.espace.csvMc());
 });
+// Journal d'alarmes de l'espace (messages prioritaires 🆘, acquittés ou non) : ouvert à tout membre connecté, comme
+// la main courante dont il est tiré. Acquitter : qui et quand, visible par tous ; ne supprime rien, retire seulement
+// l'alarme du bandeau actif (routeSecours applique déjà le cloisonnement : un gestionnaire d'un espace ne voit que
+// le journal de son propre espace, jamais celui d'un autre espace ni de la section ADRASEC).
+app.get('/api/secours/:code/alarmes/journal', routeSecours((req, b, e) => ({ alarmes: e.journalAlarmes(req.query.limite) })));
+app.post('/api/secours/:code/alarmes/:id/acquitter', routeSecours((req, b, e, compte) => e.acquitterAlarme(req.params.id, compte)));
 app.post('/api/secours/:code/comptes', routeSecours((req, b, e) => { const c = e.creerCompte(b, !!b.responsable); return { ok: true, id: c.id }; }, { responsable: true }));
 app.patch('/api/secours/:code/comptes/:id', routeSecours((req, b, e, compte) => e.majCompte(req.params.id, b, compte), { responsable: true }));
 app.put('/api/secours/:code/mot-de-passe', routeSecours((req, b, e, compte) => {

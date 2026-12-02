@@ -163,15 +163,18 @@
   page.innerHTML = `<div id="carte"><div id="consigne" hidden></div></div>
     <div id="poignee" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Largeur du panneau : tirez, ou flèches gauche et droite" title="Tirez pour élargir ou rétrécir le panneau (double-clic : largeur d’origine)"></div>
     <aside>
+      <div class="alerte-radio bandeau-alarmes" id="bandeau-alarmes" role="alert" hidden></div>
       <div class="alerte-radio" id="alerte-radio" role="alert" hidden>⚠ Le module radio de la carte est déconnecté : les envois par radio ne partent plus.</div>
       <nav class="onglets" id="onglets">
         <button data-vue="inter" class="actif">📍 Interventions</button>
+        <button data-vue="alarmes">🆘 Alarmes</button>
         <button data-vue="equipes">👥 Équipes</button>
         <button data-vue="reperes">🚩 Repères</button>
         <button data-vue="mc">🗒️ Main courante</button>
         <button data-vue="gestion">⚙️ ${E.moi.responsable ? 'Gestion' : 'Mon compte'}</button>
       </nav>
       <section class="vue actif" id="vue-inter"></section>
+      <section class="vue" id="vue-alarmes"></section>
       <section class="vue" id="vue-equipes"></section>
       <section class="vue" id="vue-reperes"></section>
       <section class="vue" id="vue-mc"></section>
@@ -602,7 +605,51 @@
       $('#r-etat').textContent = !E.radio.disponible ? 'Envoi par radio indisponible sur cette carte.' : !E.radio.connecte ? '⚠ Le module radio de la carte n’est pas connecté : rien ne peut partir pour l’instant.' : 'Message direct au nœud de l’équipe ; l’accusé de réception s’affiche dans la main courante.';
       $('#r-ok').disabled = !E.radio.connecte || (!avec.length && !E.canal.utilisable);
     }
-    $('#m-liste').innerHTML = E.mainCourante.length ? E.mainCourante.map((x) => `<div class="entree"><div class="tete"><span>${heure(x.heure)}</span><b translate="no">${esc(x.auteur || '')}</b><span class="pastille">${esc(LIB_MC[x.type] || x.type)}</span>${x.origine === 'radio' ? '<span title="Passé par la radio">📻</span>' : ''}${x.accuse ? `<span class="pastille ${x.accuse === 'recu' ? 'ok' : x.accuse === 'echec' ? 'crit' : ''}">${esc(E.radio.accuses[x.accuse] || x.accuse)}</span>` : ''}${x.equipe && nomEquipe(x.equipe) ? `<span translate="no">${esc(nomEquipe(x.equipe))}</span>` : ''}</div><div class="corps" translate="no">${esc(x.texte)}</div></div>`).join('') : '<div class="vide">Main courante vide.</div>';
+    $('#m-liste').innerHTML = E.mainCourante.length ? E.mainCourante.map((x) => `<div class="entree"><div class="tete"><span>${heure(x.heure)}</span><b translate="no">${esc(x.auteur || '')}</b><span class="pastille">${esc(LIB_MC[x.type] || x.type)}</span>${x.origine === 'radio' ? '<span title="Passé par la radio">📻</span>' : ''}${x.accuse ? `<span class="pastille ${x.accuse === 'recu' ? 'ok' : x.accuse === 'echec' ? 'crit' : ''}">${esc(E.radio.accuses[x.accuse] || x.accuse)}</span>` : ''}${x.alarme ? `<span class="pastille crit">🆘 ${x.acquitte_heure ? 'acquittée' : 'non acquittée'}</span>` : ''}${x.equipe && nomEquipe(x.equipe) ? `<span translate="no">${esc(nomEquipe(x.equipe))}</span>` : ''}</div><div class="corps" translate="no">${esc(x.texte)}</div></div>`).join('') : '<div class="vide">Main courante vide.</div>';
+  }
+
+  // ---- Alarmes : messages prioritaires 🆘 (marqueur ou mot-clé en tête, radio ou saisis à la main) ------------------
+  // Bandeau actif (toujours visible, tous onglets confondus) tant qu'une alarme n'est pas acquittée ; le journal
+  // (onglet dédié) garde l'historique complet, acquittées comprises, avec qui a acquitté et quand.
+  const vAlarmes = $('#vue-alarmes');
+  function ligneAlarmeBandeau(a) {
+    return `<div class="alarme-ligne"><b translate="no">${esc(a.auteur || '')}</b><span translate="no">${esc(a.texte)}</span><span class="note">${heure(a.heure)}${a.equipe && nomEquipe(a.equipe) ? ' · ' : ''}${a.equipe && nomEquipe(a.equipe) ? `<span translate="no">${esc(nomEquipe(a.equipe))}</span>` : ''}</span><button class="mini a-acquitter" data-id="${esc(a.id)}">✓ Acquitter</button></div>`;
+  }
+  function brancherAcquitter(zone) { for (const b of zone.querySelectorAll('.a-acquitter')) b.onclick = () => acquitterAlarme(b.dataset.id); }
+  async function acquitterAlarme(id) {
+    try { await api(`${base}/alarmes/${id}/acquitter`, { method: 'POST', body: {} }); await rafraichir(true); if (vueActive === 'alarmes') await dessinerAlarmes(); }
+    catch (e) { alert(e.message); }
+  }
+  function dessinerBandeauAlarmes() {
+    const actives = E.alarmes || [];
+    const bandeau = $('#bandeau-alarmes');
+    $('#onglets [data-vue="alarmes"]').dataset.nb = actives.length || '';
+    bandeau.hidden = !actives.length;
+    if (!actives.length) return;
+    bandeau.innerHTML = `<div><b>🆘 ${actives.length} alarme(s) non acquittée(s)</b></div>` + actives.map(ligneAlarmeBandeau).join('');
+    brancherAcquitter(bandeau);
+  }
+  // Liste des alarmes actives seule (réécrite à chaque rafraîchissement, sans retoucher l'historique déjà chargé)
+  function dessinerAlarmesActives() {
+    const zone = $('#al-actives');
+    if (!zone) return;
+    const actives = E.alarmes || [];
+    zone.innerHTML = actives.length ? actives.map((a) => `<div class="entree"><div class="tete"><span>${heure(a.heure)}</span><b translate="no">${esc(a.auteur || '')}</b><span class="pastille crit">non acquittée</span>${a.equipe && nomEquipe(a.equipe) ? `<span translate="no">${esc(nomEquipe(a.equipe))}</span>` : ''}<button class="mini a-acquitter" data-id="${esc(a.id)}">✓ Acquitter</button></div><div class="corps" translate="no">${esc(a.texte)}</div></div>`).join('') : '<div class="vide">Aucune alarme active : rien à acquitter pour l’instant.</div>';
+    brancherAcquitter(zone);
+  }
+  // Vue complète (ouverture de l'onglet) : actives tout de suite, historique chargé à part (pas à chaque rafraîchissement)
+  async function dessinerAlarmes() {
+    vAlarmes.innerHTML = `<h2>Alarmes actives</h2>
+      <p class="note">Message reconnu comme une alerte (marqueur 🆘, ou mot « SOS », « URGENCE », « SECOURS »… en tête), reçu par radio ou noté à la main. Acquittez-la une fois prise en compte : elle sort du bandeau, mais reste dans l’historique ci-dessous.</p>
+      <div id="al-actives"></div>
+      <h2>Historique du journal</h2>
+      <div id="al-historique" class="vide">Chargement…</div>`;
+    dessinerAlarmesActives();
+    try {
+      const { alarmes } = await api(`${base}/alarmes/journal`);
+      $('#al-historique').innerHTML = alarmes.length ? alarmes.map((a) => `<div class="entree"><div class="tete"><span>${heure(a.heure)}</span><b translate="no">${esc(a.auteur || '')}</b>${a.equipe && nomEquipe(a.equipe) ? `<span translate="no">${esc(nomEquipe(a.equipe))}</span>` : ''}${a.acquittee ? `<span class="pastille ok">acquittée par ${esc(a.acquittePar || '')} (${depuis(a.acquitteHeure)})</span>` : '<span class="pastille crit">non acquittée</span>'}</div><div class="corps" translate="no">${esc(a.texte)}</div></div>`).join('') : '<div class="vide">Aucune alarme pour l’instant.</div>';
+      $('#al-historique').classList.remove('vide');
+    } catch { $('#al-historique').textContent = 'Historique indisponible pour l’instant : réessayez plus tard.'; }
   }
 
   // Gestion (responsable) et « mon compte » (tous)
@@ -740,9 +787,9 @@
     };
   }
 
-  const dessins = { inter: dessinerInter, equipes: dessinerEquipes, reperes: dessinerReperes, mc: dessinerMc, gestion: dessinerGestion };
+  const dessins = { inter: dessinerInter, alarmes: dessinerAlarmes, equipes: dessinerEquipes, reperes: dessinerReperes, mc: dessinerMc, gestion: dessinerGestion };
   let vueActive = 'inter';
-  function dessinerTout() { dessinerCarte(); dessinerInter(); dessinerReperes(); if (vueActive !== 'inter' && vueActive !== 'reperes') dessins[vueActive](); }
+  function dessinerTout() { dessinerCarte(); dessinerInter(); dessinerReperes(); dessinerBandeauAlarmes(); if (vueActive !== 'inter' && vueActive !== 'reperes') dessins[vueActive](); }
   for (const b of document.querySelectorAll('#onglets button')) b.onclick = () => {
     vueActive = b.dataset.vue; saisieGestion = false;
     for (const x of document.querySelectorAll('#onglets button')) x.classList.toggle('actif', x === b);
@@ -758,9 +805,10 @@
     enCours = true;
     try {
       const r = await api(`${base}/etat${force ? '' : '?rev=' + E.rev}`);
-      if (r.inchange) { for (const q of r.equipes) { const e = E.equipes.find((x) => x.id === q.id); if (e) { e.position = q.position; e.etat = q.etat; e.sante = q.sante; } } 
+      if (r.inchange) { for (const q of r.equipes) { const e = E.equipes.find((x) => x.id === q.id); if (e) { e.position = q.position; e.etat = q.etat; e.sante = q.sante; } }
         let change = E.radio.connecte !== r.radioConnectee; E.radio.connecte = r.radioConnectee; E.radio.tombee = r.radioTombee;
         for (const a of r.accuses || []) { const m = E.mainCourante.find((x) => x.id === a.id); if (m && m.accuse !== a.accuse) { m.accuse = a.accuse; change = true; } }
+        if (JSON.stringify(r.alarmes || []) !== JSON.stringify(E.alarmes || [])) { E.alarmes = r.alarmes || []; dessinerBandeauAlarmes(); if (vueActive === 'alarmes') dessinerAlarmesActives(); }
         dessinerCarte(); if (vueActive === 'equipes') dessinerEquipes(); if (change && vueActive === 'mc') dessinerMc(); }
       else { const avant = JSON.stringify(E.options); E = r; if (JSON.stringify(r.options) !== avant && !saisieGestion) { location.reload(); return; } dessinerTout(); }
     } catch (e) { if (e.statut === 401) location.reload(); if (force) throw e; } finally { enCours = false; }

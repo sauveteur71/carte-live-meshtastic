@@ -43,6 +43,7 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { creerComptes } = require('./comptes');
 const { versDfci } = require('../public/dfci.js');
+const { estAlerteMessage } = require('./alertes-messages');
 
 const CODE = /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/;
 const RESERVES = new Set(['espaces', 'copies', 'corbeille', 'api', 'admin']);
@@ -87,6 +88,12 @@ const OPTIONS = {
   alerteHabitants: { nom: 'Alerter les habitants', aide: 'Un responsable peut envoyer un message sur le canal principal du module (celui que tout le réseau lit) : les habitants qui ont un nœud Meshtastic/MeshCore à portée le reçoivent. À réserver aux alertes qui concernent vraiment toute la population (évacuation, danger immédiat) : le canal principal n’est pas celui de l’espace, tout le réseau le voit.', defaut: false, genres: ['pcs'] },
   alerteRadio: { nom: 'Alerte si la radio de la carte tombe', aide: 'Un bandeau et une entrée de main courante quand le module radio de la carte se déconnecte.', defaut: true },
   courriel: { nom: 'Alerte par e-mail', aide: 'Une intervention urgente est aussi envoyée par e-mail aux adresses choisies.', defaut: false },
+  // Détection des messages prioritaires (marqueur 🆘, ou mot-clé SOS/URGENCE/SECOURS… en tête, voir alertes-messages.js
+  // et le journal 🆘 Alarmes). Désactivable espace par espace : si un dispositif a trop de faux positifs (un mot-clé
+  // qui revient souvent dans un sens ordinaire sur ce terrain), son responsable coupe la détection sans toucher aux
+  // autres espaces ni à la carte. Le marqueur 🆘 lui-même reste le signal le plus fiable : cette option coupe la
+  // détection dans son ensemble (marqueur et mot-clé), il n'y a pas de réglage plus fin pour l'instant.
+  alarmes: { nom: 'Journal d’alarmes (messages prioritaires)', aide: 'Un message marqué 🆘, ou qui commence par un mot comme « SOS », « URGENCE », « SECOURS »…, est remonté en priorité dans un bandeau et un journal à acquitter. À couper ici si cela déclenche trop de fausses alarmes dans cet espace précis.', defaut: true },
 };
 // Repères posés sur la carte de l'espace. Le point de rassemblement existe partout ; les autres sont l'option
 // « Repères du PCS ». surface : dessiné comme une zone (contour), sinon un point.
@@ -168,6 +175,9 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
   colonne('interventions', 'lieu', 'TEXT'); // lieu précis dit à la radio : repère du site, secteur, poste
   colonne('interventions', 'etat', 'TEXT'); // état apparent (DPS)
   colonne('interventions', 'point', 'INTEGER'); // identifiant du point de passage Meshtastic qui l'a créée
+  colonne('main_courante', 'alarme', 'INTEGER'); // message reconnu comme une alerte (voir alertes-messages.js) : journal d'alarmes
+  colonne('main_courante', 'acquitte_par', 'TEXT'); // identifiant de qui a acquitté l'alarme (vide : encore active)
+  colonne('main_courante', 'acquitte_heure', 'INTEGER');
   db.exec('UPDATE interventions SET priorite = CASE WHEN urgente = 1 THEN 1 ELSE 2 END WHERE priorite IS NULL');
   const q = {
     reglage: db.prepare('SELECT valeur FROM reglages WHERE cle = ?'),
@@ -209,9 +219,13 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
     detacherInterventions: db.prepare('UPDATE interventions SET equipe = NULL WHERE equipe = ?'),
     mainCourante: db.prepare('SELECT * FROM main_courante ORDER BY heure DESC LIMIT ?'),
     touteMainCourante: db.prepare('SELECT * FROM main_courante ORDER BY heure'),
-    ajouterMc: db.prepare('INSERT INTO main_courante (id, heure, auteur, type, equipe, intervention, texte, origine, envoi) VALUES (@id, @heure, @auteur, @type, @equipe, @intervention, @texte, @origine, @envoi)'),
+    ajouterMc: db.prepare('INSERT INTO main_courante (id, heure, auteur, type, equipe, intervention, texte, origine, envoi, alarme) VALUES (@id, @heure, @auteur, @type, @equipe, @intervention, @texte, @origine, @envoi, @alarme)'),
     purgerMc: db.prepare('DELETE FROM main_courante WHERE heure < ?'),
     noterAccuse: db.prepare('UPDATE main_courante SET accuse = ? WHERE id = ?'),
+    alarmesActives: db.prepare('SELECT * FROM main_courante WHERE alarme = 1 AND acquitte_heure IS NULL ORDER BY heure DESC LIMIT 200'),
+    alarmes: db.prepare('SELECT * FROM main_courante WHERE alarme = 1 ORDER BY heure DESC LIMIT ?'),
+    alarme: db.prepare('SELECT * FROM main_courante WHERE id = ? AND alarme = 1'),
+    acquitterAlarme: db.prepare('UPDATE main_courante SET acquitte_par = ?, acquitte_heure = ? WHERE id = ?'),
     interventionDuPoint: db.prepare('SELECT * FROM interventions WHERE point = ? ORDER BY heure DESC LIMIT 1'),
     toutesInterventions: db.prepare('SELECT * FROM interventions ORDER BY heure'),
     detacherOrgNoeuds: db.prepare('UPDATE noeuds SET organisation = NULL WHERE organisation = ?'),
@@ -508,14 +522,34 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
   }
 
   // ---- Main courante ----------------------------------------------------------------------------------------------
-  function ajouterMc(b, auteur, origine = 'saisie', envoi = null) {
+  // alarme : message reconnu comme une alerte (marqueur 🆘 ou mot-clé en tête, voir alertes-messages.js). Il reste
+  // une entrée de main courante normale, mais rejoint aussi le journal d'alarmes (bandeau actif tant qu'il n'est pas
+  // acquitté, gardé dans l'historique une fois acquitté : voir alarmesActives/acquitterAlarme ci-dessous).
+  function ajouterMc(b, auteur, origine = 'saisie', envoi = null, alarme = false) {
     const texte = txt(b.texte, 1000);
     if (!texte) throw new Error('Texte vide : écrivez quelque chose avant d’enregistrer');
     const x = { id: id(), heure: Date.now(), auteur: auteur || 'radio', type: TYPES_MC.includes(b.type) ? b.type : 'information',
-      equipe: b.equipe && q.equipe.get(b.equipe) ? b.equipe : null, intervention: b.intervention && q.intervention.get(b.intervention) ? b.intervention : null, texte, origine, envoi };
+      equipe: b.equipe && q.equipe.get(b.equipe) ? b.equipe : null, intervention: b.intervention && q.intervention.get(b.intervention) ? b.intervention : null, texte, origine, envoi, alarme: alarme ? 1 : 0 };
     q.ajouterMc.run(x);
     touche();
     return x;
+  }
+  // ---- Journal d'alarmes : messages prioritaires (marqueur 🆘 ou mot-clé) remontés du terrain -----------------------
+  function ligneAlarme(m) {
+    return { id: m.id, heure: m.heure, auteur: m.auteur, equipe: m.equipe, texte: m.texte,
+      acquittee: !!m.acquitte_heure, acquittePar: m.acquitte_par || null, acquitteHeure: m.acquitte_heure || null };
+  }
+  const alarmesActives = () => q.alarmesActives.all().map(ligneAlarme);
+  function journalAlarmes(limite) {
+    const n = Math.min(500, Math.max(1, Math.round(Number(limite)) || 200));
+    return q.alarmes.all(n).map(ligneAlarme);
+  }
+  // Qui a acquitté et quand : reste visible dans le journal, retiré seulement du bandeau actif (alarmesActives)
+  function acquitterAlarme(aid, compte) {
+    const m = q.alarme.get(aid);
+    if (!m) throw new Error('Alarme inconnue : elle a peut-être déjà été retirée, rechargez la page');
+    if (!m.acquitte_heure) { q.acquitterAlarme.run(signature(compte), Date.now(), aid); touche(); }
+    return ligneAlarme(q.alarme.get(aid));
   }
   function csvMc() {
     const eq = new Map(q.equipes.all().map((e) => [e.id, e.nom]));
@@ -542,26 +576,30 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
       // Nœud inconnu de l'espace, mais sur son canal réservé (il en a la clé) : noté tel quel, sans effet sur les équipes
       if (!surCanalReserve(evt)) return false;
       const t = txt(evt.texte, 240);
-      if (!dejaVu(`${de}:${t}`)) { try { ajouterMc({ texte: t, type: 'message-recu' }, `${nomDe(de) || idNoeud(de)} (nœud hors espace)`, 'radio'); } catch (err) { journal(`[Secours] message du canal réservé ignoré (${code}) :`, err.message); } }
+      if (!dejaVu(`${de}:${t}`)) { try { ajouterMc({ texte: t, type: 'message-recu' }, `${nomDe(de) || idNoeud(de)} (nœud hors espace)`, 'radio', null, option('alarmes') && estAlerteMessage({ texte: t }).alerte); } catch (err) { journal(`[Secours] message du canal réservé ignoré (${code}) :`, err.message); } }
       return true;
     }
     const texte = txt(evt.texte, 240);
     if (dejaVu(`${de}:${texte}`)) return true;
     const e = q.equipeDuNoeud.get(de);
     const auteur = e ? e.nom : nomDe(de) || idNoeud(de);
+    // Marqueur 🆘 ou mot-clé en tête (voir alertes-messages.js) : toujours noté comme une alarme. Dans ce cas on ne
+    // tente pas de le lire comme INTER/DISPO/FIN (le marqueur ou le mot-clé occupe le premier mot) : le terrain garde
+    // la main sur le sens exact de son message, la carte le remonte tel quel en priorité.
+    const estAlarme = option('alarmes') && estAlerteMessage({ texte }).alerte;
     try {
       const m = /^(\S+)\s*:?\s*([\s\S]*)$/.exec(texte), mot = m ? m[1].toUpperCase().replace(/[:.,;!]+$/, '') : '';
-      if (mot === 'INTER' || mot === 'INTERVENTION') {
+      if (!estAlarme && (mot === 'INTER' || mot === 'INTERVENTION')) {
         const p = positionDe(de);
         majIntervention(null, { titre: txt(m[2], 80) || 'Intervention signalée par radio', lat: p && p.lat != null ? p.lat : null, lon: p && p.lat != null ? p.lon : null, equipe: e ? e.id : null }, auteur, 'radio');
-      } else if (e && MOTS_RADIO[mot] && !m[2]) {
+      } else if (!estAlarme && e && MOTS_RADIO[mot] && !m[2]) {
         changerEtat(e.id, MOTS_RADIO[mot], auteur, 'radio');
-      } else if (e && mot === 'FIN' && q.interventionEnCours.get(e.id)) {
+      } else if (!estAlarme && e && mot === 'FIN' && q.interventionEnCours.get(e.id)) {
         const x = q.interventionEnCours.get(e.id);
         if (m[2]) ajouterMc({ texte: m[2], type: 'message-recu', equipe: e.id, intervention: x.id }, auteur, 'radio');
         majIntervention(x.id, { statut: 'terminee' }, auteur, 'radio');
       } else {
-        ajouterMc({ texte, type: 'message-recu', equipe: e ? e.id : null }, auteur, 'radio');
+        ajouterMc({ texte, type: 'message-recu', equipe: e ? e.id : null }, auteur, 'radio', null, estAlarme);
       }
     } catch (err) { journal(`[Secours] message radio de ${idNoeud(de)} ignoré (${code}) :`, err.message); }
     return true;
@@ -832,6 +870,8 @@ ${tableau(['Heure', 'Auteur', 'Type', 'Équipe', 'Texte', 'Radio'], mc.map((m) =
       effectif: { prevu, categorie: cat, conforme: cat ? prevu >= cat.min && (cat.max == null || prevu <= cat.max) : null },
       equipes, interventions: q.interventions.all(Date.now() - 12 * 3600000),
       mainCourante: q.mainCourante.all(300).map((m) => (m.envoi != null ? { ...m, accuse: accuse(m) } : m)),
+      // Alarmes non acquittées (bandeau actif) : messages prioritaires 🆘 reçus du terrain ou saisis à la main
+      alarmes: alarmesActives(),
       // tombee : le module était connecté et ne l'est plus (une carte sans module radio n'affiche pas d'alerte)
       radio: { disponible: !!radio, connecte: !!radio && !!radio.connecte(), tombee: !!radioTombee(), peutEnvoyer: peutEnvoyer(compte), accuses: ACCUSES,
         peutAlerterHabitants: genre() === 'pcs' && option('alerteHabitants') && estResponsable(compte) && !!radio && !!radio.alerterPublic },
@@ -861,10 +901,14 @@ ${tableau(['Heure', 'Auteur', 'Type', 'Équipe', 'Texte', 'Radio'], mc.map((m) =
     code, comptes, decrire, reglages, definirNoeuds, noeudsAttribues, possedeNoeud: (n) => !!q.noeud.get(n >>> 0),
     attribuer, retirerNoeuds, attendre, retirerAttente, resoudreAttentes, lignesNoeuds, lignesAttentes, majOrganisation, organisations,
     canalAttribue, definirCanal: (nom) => { ecrire('canal', txt(nom, 40) || null); touche(); }, surCanalReserve,
-    majEquipe, changerEtat, trace, majIntervention: (iid, b, auteur) => majIntervention(iid, b, auteur), ajouterMc: (b, compte) => ajouterMc(b, signature(compte)), csvMc, texteRecu, pointRecu,
+    majEquipe, changerEtat, trace, majIntervention: (iid, b, auteur) => majIntervention(iid, b, auteur),
+    // Entrée saisie à la main (poste de coordination, responsable…) : alarme aussi si elle porte le marqueur 🆘 ou un mot-clé en tête
+    ajouterMc: (b, compte) => ajouterMc(b, signature(compte), 'saisie', null, option('alarmes') && estAlerteMessage({ texte: b.texte }).alerte),
+    csvMc, texteRecu, pointRecu,
     envoyer, alerterHabitants, diffuserIntervention, peutEnvoyer, majRepere, diffuserRepere, radioChange, rapport, option,
     // Accusés des envois de la dernière heure : la page les relit sans recharger tout l'état
     accuses: () => q.mainCourante.all(300).filter((m) => m.envoi != null && Date.now() - m.heure < 3600000).map((m) => ({ id: m.id, accuse: accuse(m) })),
+    alarmesActives, journalAlarmes, acquitterAlarme,
     estResponsable, signature, creerCompte, majCompte, nommerResponsable, etat, rev: () => rev, purger, copier,
     equipeDe: (compte) => (q.affectation.get(compte.id) || {}).equipe || null,
     fermer: () => { try { db.close(); } catch { /* déjà fermée */ } },
