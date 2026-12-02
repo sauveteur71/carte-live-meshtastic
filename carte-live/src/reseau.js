@@ -35,9 +35,13 @@ function distanceKm(a, b) {
 }
 
 // Preset LoRa par défaut si le serveur ne fournit pas de fonction (ex. ancien test) : au choix le plus répandu
-function creerReseau(stockage, config, presetActuel = () => config.reseauPreset || 'LONG_FAST') {
+function creerReseau(stockage, config, presetActuel = () => config.reseauPreset || 'LONG_FAST', installations = null) {
   const { q } = stockage;
   const s = config.seuils;
+  // Nœud exempté de l'alerte « batterie faible » (fiche d'installation, réglage par nœud) : un nœud qui mesure sa
+  // tension via un capteur externe (INA3221…) au lieu de l'ADC interne remonte une valeur dans le même champ de
+  // télémétrie, mais ce n'est pas une tension de pile Li-ion : le seuil global n'a alors aucun sens pour lui.
+  const sansAlerteBatterie = (num) => { try { return !!installations && installations.sansAlerteBatterie(num); } catch { return false; } };
   const alertesActives = new Map(); // clé -> alerte (avec date de début)
 
   function estSurveille(n) {
@@ -408,14 +412,17 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
       }
       if (telemRecente) {
         const surBatterie = n.batterie == null || n.batterie <= 100;
-        if (surBatterie && ((n.tension > 0 && n.tension < s.tensionVolts) || (n.batterie > 0 && n.batterie <= s.batteriePourcent))) {
+        const sansAlerte = sansAlerteBatterie(n.num);
+        if (!sansAlerte && surBatterie && ((n.tension > 0 && n.tension < s.tensionVolts) || (n.batterie > 0 && n.batterie <= s.batteriePourcent))) {
           const critique = n.tension > 0 && n.tension < s.tensionVolts - 0.2;
           ajouter('batterie:' + n.num, {
             num: n.num, type: 'batterie', niveau: critique ? 'critique' : 'attention', nom,
             message: `Batterie faible sur ${nom} : ${n.tension ? n.tension.toFixed(2) + ' V' : ''}${n.batterie != null ? ' (' + n.batterie + ' %)' : ''}`,
           });
         }
-        if (surveille && surBatterie) {
+        // Charge solaire insuffisante : même mesure de tension que ci-dessus, donc sans objet si l'alerte
+        // batterie est désactivée pour ce nœud (capteur externe)
+        if (surveille && surBatterie && !sansAlerte) {
           const t = q.tension24h.get(n.num, maintenant - 24 * 3600000);
           if (t && t.nb >= 6 && t.max < s.chargeSolaireVolts) {
             ajouter('solaire:' + n.num, {

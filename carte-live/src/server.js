@@ -85,7 +85,7 @@ const journal = (...a) => console.log(new Date().toISOString(), ...a);
 const stockage = creerStockage(config.fichierBase);
 // presetReseau est une déclaration de fonction (hissée) définie plus bas dans ce fichier : la référence est
 // valide dès maintenant, l'appel réel n'a lieu qu'au traitement d'un paquet, bien après le chargement du module.
-const reseau = creerReseau(stockage, config, () => presetReseau());
+const reseau = creerReseau(stockage, config, () => presetReseau(), installations);
 const canaux = preparerCanaux(config.canaux);
 journal(`Canaux configurés : ${canaux.map((c) => `${c.nom} (hachage ${c.hachage})`).join(', ')}`);
 const canauxMc = preparerCanauxMc(config.meshcore.canaux);

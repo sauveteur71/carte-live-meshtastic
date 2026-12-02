@@ -941,6 +941,43 @@ test('Réseau : relais retrouvé par son dernier octet sans relire toute la tabl
   fs.rmSync(dossier, { recursive: true, force: true });
 });
 
+// Réglage par nœud (fiche d'installation) : un nœud qui mesure sa tension via un capteur externe (INA3221…) au
+// lieu de l'ADC interne remonte une valeur dans le même champ de télémétrie, mais ce n'est pas une tension de
+// pile Li-ion — l'alerte « batterie faible » n'a alors pas de sens pour lui et doit pouvoir être désactivée,
+// sans toucher au seuil global des autres nœuds.
+test('Réseau : alerte « batterie faible » désactivable par nœud (capteur de tension externe)', () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'alerte-batterie-'));
+  const { creerStockage } = require('../src/base');
+  const { creerReseau } = require('../src/reseau');
+  const { creerInstallations } = require('../src/installations');
+  const st = creerStockage(path.join(dossier, 'x.db'));
+  const installations = creerInstallations(dossier);
+  const config = { seuils: { actifMinutes: 30, inactifHeures: 24, muetMinutes: 60, tensionVolts: 3.5, batteriePourcent: 20, chargeSolaireVolts: 4, canalPourcent: 25, canalCritiquePourcent: 40, emissionPourcent: 10 }, lienDistanceMaxKm: 120, noeudsSurveilles: [], canauxTexte: [], precisionPublique: 2 };
+  const reseau = creerReseau(st, config, undefined, installations);
+  const t = Date.now();
+  const NORMAL = 0x11111111, EXEMPTE = 0x22222222;
+  const noeud = (num, nom) => st.db.prepare('INSERT INTO noeuds (num, id, nom_long, premier_vu, dernier_vu) VALUES (?, ?, ?, ?, ?)').run(num, '!' + num.toString(16), nom, t, t);
+  noeud(NORMAL, '38SERPATON');
+  noeud(EXEMPTE, '73BONVILLARD');
+  // Même tension basse (2,18 V, sous l'INA3221) sur les deux : seuil critique à tensionVolts - 0,2 = 3,3 V
+  st.db.prepare('UPDATE noeuds SET tension = 2.18, heure_telemetrie = ? WHERE num = ?').run(t, NORMAL);
+  st.db.prepare('UPDATE noeuds SET tension = 2.18, heure_telemetrie = ? WHERE num = ?').run(t, EXEMPTE);
+  installations.ecrire(EXEMPTE, { alerteBatterie: 'desactivee' }, 'F4GLD');
+  const a1 = reseau.calculerAlertes();
+  assert.ok(a1.some((a) => a.type === 'batterie' && a.num === NORMAL && a.niveau === 'critique'), 'seuil global inchangé pour un nœud ordinaire');
+  assert.ok(!a1.some((a) => a.num === EXEMPTE), 'aucune alerte sur le nœud exempté (capteur externe)');
+  // Un réglage retiré (fiche repassée au défaut) réactive l'alerte
+  installations.ecrire(EXEMPTE, {}, 'F4GLD');
+  const a2 = reseau.calculerAlertes();
+  assert.ok(a2.some((a) => a.type === 'batterie' && a.num === EXEMPTE), 'alerte réactivée une fois le réglage retiré');
+  // Sans module d'installations fourni (ancien appel, compatibilité) : le comportement par défaut ne change pas
+  const reseauSansFiche = creerReseau(st, config);
+  const a3 = reseauSansFiche.calculerAlertes();
+  assert.equal(a3.filter((a) => a.type === 'batterie').length, 2, 'sans fiche d’installation, les deux nœuds restent couverts par le seuil global');
+  st.db.close();
+  fs.rmSync(dossier, { recursive: true, force: true });
+});
+
 test('Réseau : liaison directe invraisemblable signalée suspecte selon le preset radio, jamais masquée', () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'suspect-'));
   const { creerStockage } = require('../src/base');

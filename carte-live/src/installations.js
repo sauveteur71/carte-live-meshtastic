@@ -14,11 +14,15 @@ const CHAMPS_TECHNIQUES = {
   panneauW: { min: 0, max: 2000 },
 };
 const CHAMPS_TEXTE = { antenne: 80, alimentation: 20, site: 120, proprietaire: 120, contact: 160, miseEnService: 10, notes: 1000, aFaire: 500,
-  autorisation: 20, dateAutorisation: 10, zoneProtegee: 30, derniereVisite: 10 };
+  autorisation: 20, dateAutorisation: 10, zoneProtegee: 30, derniereVisite: 10, alerteBatterie: 20 };
 // Autorisation d'occuper le site (propriétaire, commune, gestionnaire) et contraintes du lieu
 const AUTORISATIONS = ['ecrite', 'convention', 'orale', 'en-cours', 'aucune', 'non-necessaire'];
 const ZONES_PROTEGEES = ['aucune', 'monument-historique', 'site-classe', 'littoral', 'natura-2000', 'parc-reserve', 'autre'];
 const ALIMENTATIONS = ['secteur', 'solaire', 'batterie', 'secteur+batterie', 'solaire+batterie', 'autre'];
+// Réglage de l'alerte « batterie faible » pour ce nœud précis : 'desactivee' quand sa tension remontée ne
+// mesure pas une pile Li-ion (capteur externe type INA3221 câblé sur l'entrée de télémétrie, par exemple),
+// ce qui rend le seuil global de tension sans objet pour lui.
+const ALERTES_BATTERIE = ['desactivee'];
 const PRIVES = ['proprietaire', 'contact'];
 
 function creerInstallations(dossier) {
@@ -45,11 +49,12 @@ function creerInstallations(dossier) {
     for (const k of ['miseEnService', 'dateAutorisation', 'derniereVisite']) if (r[k] && !/^\d{4}-\d{2}-\d{2}$/.test(r[k])) throw new Error(`Date invalide pour ${k} (AAAA-MM-JJ)`);
     if (r.autorisation && !AUTORISATIONS.includes(r.autorisation)) throw new Error('Autorisation inconnue');
     if (r.zoneProtegee && !ZONES_PROTEGEES.includes(r.zoneProtegee)) throw new Error('Zone protégée inconnue');
+    if (r.alerteBatterie && !ALERTES_BATTERIE.includes(r.alerteBatterie)) throw new Error('Réglage d’alerte batterie inconnu');
     return r;
   }
 
   return {
-    ALIMENTATIONS, AUTORISATIONS, ZONES_PROTEGEES,
+    ALIMENTATIONS, AUTORISATIONS, ZONES_PROTEGEES, ALERTES_BATTERIE,
     lire(num, admin) {
       const f = donnees[String(num)];
       if (!f) return null;
@@ -70,6 +75,11 @@ function creerInstallations(dossier) {
       else donnees[String(num)] = { ...r, maj: Date.now(), par: auteur || null };
       sauver();
       return donnees[String(num)] || null;
+    },
+    // Alerte « batterie faible » désactivée pour ce nœud (capteur de tension externe, pas une pile Li-ion)
+    sansAlerteBatterie(num) {
+      const f = donnees[String(num)];
+      return !!(f && f.alerteBatterie === 'desactivee');
     },
     // Valeurs utiles aux calculs radio
     radio(num) {

@@ -2930,12 +2930,13 @@ function courbe(points, cle, lib, unite, dec, seuil) {
 const LIB_AUTORISATION = { ecrite: 'Accord écrit', convention: 'Convention signée', orale: 'Accord oral seulement', 'en-cours': 'Demande en cours', aucune: 'Aucune autorisation', 'non-necessaire': 'Pas nécessaire (terrain à soi)' };
 const LIB_ZONE_PROTEGEE = { aucune: 'Aucune', 'monument-historique': 'Abords d’un monument historique', 'site-classe': 'Site classé ou inscrit', littoral: 'Littoral', 'natura-2000': 'Natura 2000', 'parc-reserve': 'Parc ou réserve naturelle', autre: 'Autre protection' };
 const LIB_ALIM = { secteur: 'Secteur', solaire: 'Solaire', batterie: 'Batterie seule', 'secteur+batterie': 'Secteur + batterie', 'solaire+batterie': 'Solaire + batterie', autre: 'Autre' };
+const LIB_ALERTE_BATTERIE = { desactivee: 'Désactivée (capteur externe)' };
 function htmlInstallation(n, f) {
   f = f || {};
   const v = (k) => (f[k] != null ? esc(String(f[k])) : '');
   if (!gerable(n.num)) {
     if (!Object.keys(f).length) return '<div class="vide">Aucune fiche d’installation pour ce nœud.</div>';
-    const l = [['Hauteur d’antenne', f.hauteur != null ? f.hauteur + ' m' : null], ['Antenne', f.antenne], ['Gain', f.gain != null ? f.gain + ' dBi' : null], ['Pertes câble', f.pertesCable != null ? f.pertesCable + ' dB' : null], ['Puissance', f.puissance != null ? f.puissance + ' dBm' : null], ['Alimentation', LIB_ALIM[f.alimentation]], ['Batterie', f.batterieAh != null ? f.batterieAh + ' Ah' : null], ['Panneau', f.panneauW != null ? f.panneauW + ' W' : null], ['Site', f.site], ['Mise en service', f.miseEnService], ['Autorisation du site', LIB_AUTORISATION[f.autorisation]], ['Zone protégée', LIB_ZONE_PROTEGEE[f.zoneProtegee]], ['Dernière visite', f.derniereVisite]];
+    const l = [['Hauteur d’antenne', f.hauteur != null ? f.hauteur + ' m' : null], ['Antenne', f.antenne], ['Gain', f.gain != null ? f.gain + ' dBi' : null], ['Pertes câble', f.pertesCable != null ? f.pertesCable + ' dB' : null], ['Puissance', f.puissance != null ? f.puissance + ' dBm' : null], ['Alimentation', LIB_ALIM[f.alimentation]], ['Batterie', f.batterieAh != null ? f.batterieAh + ' Ah' : null], ['Panneau', f.panneauW != null ? f.panneauW + ' W' : null], ['Site', f.site], ['Mise en service', f.miseEnService], ['Autorisation du site', LIB_AUTORISATION[f.autorisation]], ['Zone protégée', LIB_ZONE_PROTEGEE[f.zoneProtegee]], ['Dernière visite', f.derniereVisite], ['Alerte batterie', LIB_ALERTE_BATTERIE[f.alerteBatterie]]];
     return `<div class="grille">${l.filter((x) => x[1] != null && x[1] !== '').map(([a, b]) => `<div class="mesure"><span>${a}</span><b>${esc(String(b))}</b></div>`).join('')}</div>${f.notes ? `<p class="note">${esc(f.notes)}</p>` : ''}`;
   }
   return `<form id="f-install" class="form-edit">
@@ -2948,7 +2949,9 @@ function htmlInstallation(n, f) {
     <h4>Alimentation</h4><div class="grille-edit">
       <label>Type <select name="alimentation"><option value="">–</option>${Object.entries(LIB_ALIM).map(([k, t]) => `<option value="${k}" ${f.alimentation === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Batterie (Ah) <input name="batterieAh" type="number" step="0.1" min="0" value="${v('batterieAh')}"></label>
-      <label>Panneau solaire (W) <input name="panneauW" type="number" step="1" min="0" value="${v('panneauW')}"></label></div>
+      <label>Panneau solaire (W) <input name="panneauW" type="number" step="1" min="0" value="${v('panneauW')}"></label>
+      <label>Alerte batterie <select name="alerteBatterie"><option value="">Seuil normal (par défaut)</option>${Object.entries(LIB_ALERTE_BATTERIE).map(([k, t]) => `<option value="${k}" ${f.alerteBatterie === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <p class="note" translate="no">« Désactivée » : à cocher si ce nœud mesure sa tension avec un capteur externe (ex. INA3221) au lieu de l’ADC interne. La valeur remontée n’est alors pas une tension de pile Li-ion et le seuil global « batterie faible » n’a pas de sens pour lui.</p>
     <h4>Site</h4><div class="grille-edit">
       <label>Site (lieu, support) <input name="site" maxlength="120" value="${v('site')}" placeholder="ex. château d’eau, mât 6 m"></label>
       <label>Mise en service <input name="miseEnService" type="date" value="${v('miseEnService')}"></label>
