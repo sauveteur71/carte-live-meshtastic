@@ -2460,11 +2460,14 @@ async function essaiBoutonsOutils(navig, cookie) {
   if (!parasites.length) ok('couches : aucune clé parasite après les clics d’outils');
   else ko('clé parasite dans etat.couches : ' + JSON.stringify(parasites));
 
-  // 5. Le bouton « Thème clair » agit vraiment
+  // 5. Le bouton « Thème clair » agit vraiment (depuis cette version, l'état initial suit la préférence système
+  //    prefers-color-scheme si rien n'est mémorisé — le navigateur d'essai peut donc démarrer en clair ou en
+  //    sombre ; on vérifie seulement que le clic inverse l'état, pas une direction fixe)
+  const avantTheme = await page.evaluate(() => document.body.classList.contains('theme-clair'));
   await page.evaluate(() => { const m = document.querySelector('.menu-outils'); if (m) m.open = true; document.querySelector('#outil-theme').click(); });
   await page.waitForTimeout(300);
   const clair = await page.evaluate(() => document.body.classList.contains('theme-clair'));
-  if (clair) ok('clic « Thème clair » : le thème change'); else ko('clic « Thème clair » : aucun effet');
+  if (clair !== avantTheme) ok('clic « Thème clair » : le thème change'); else ko('clic « Thème clair » : aucun effet');
   await page.evaluate(() => { const m = document.querySelector('.menu-outils'); if (m) m.open = true; document.querySelector('#outil-theme').click(); });
 
   // 6. Une clé parasite déjà enregistrée par une ancienne version est purgée, les choix légitimes gardés
