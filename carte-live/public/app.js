@@ -7255,6 +7255,7 @@ function ouvrirGestion() {
     <p class="note">Sert à recevoir un lien si vous oubliez votre mot de passe. Elle n’est montrée qu’aux administrateurs.</p>
     <form id="form-email" class="parametres compact">
       <label>E-mail <input data-notion="email" name="email" type="email" autocomplete="email" value="${esc(c.email || '')}" placeholder="prenom@exemple.fr"></label>
+      <label>Mot de passe actuel <input name="motDePasse" type="password" autocomplete="current-password" required></label>
       <button type="submit">Enregistrer</button>
     </form>
     <p class="erreur" id="retour-email"></p>
@@ -7289,7 +7290,7 @@ function ouvrirGestion() {
   $('#btn-deco-partout').onclick = async () => { try { await postJson('/api/compte/deconnecter-partout'); r2('✔ Toutes vos autres sessions sont fermées.'); } catch (x) { r2(x.message); } };
   $('#form-email').onsubmit = async (e) => {
     e.preventDefault();
-    try { await postJson('/api/compte/email', { email: e.target.email.value }); etat.config.compte.email = e.target.email.value.trim() || null; $('#retour-email').innerHTML = '<span class="succes">E-mail enregistré ✓</span>'; }
+    try { await postJson('/api/compte/email', { email: e.target.email.value, motDePasse: e.target.motDePasse.value }); etat.config.compte.email = e.target.email.value.trim() || null; e.target.motDePasse.value = ''; $('#retour-email').innerHTML = '<span class="succes">E-mail enregistré ✓</span>'; }
     catch (x) { $('#retour-email').textContent = x.message; }
   };
   $('#form-mdp').onsubmit = async (e) => {

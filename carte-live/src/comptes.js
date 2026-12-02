@@ -279,6 +279,7 @@ function creerComptes(db, config) {
       const c = q.parId.get(r.compte);
       if (!c || c.statut !== 'actif') throw new Error('Compte désactivé');
       if (String(nouveau || '').length < 8) throw new Error('Mot de passe : 8 caractères minimum');
+      if (String(nouveau).length > 200) throw new Error('Mot de passe trop long');
       q.mdp.run(hacher(String(nouveau)), c.id); // déconnecte aussi les autres sessions (version + 1)
       q.reinitRetirerCompte.run(c.id);
       q.demandeReinit.run(null, c.id);
@@ -303,10 +304,19 @@ function creerComptes(db, config) {
       if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Adresse e-mail invalide (ex. prenom.nom@exemple.fr)');
       q.email.run(e, id);
     },
+    // correction (sécurité mineure) : un administrateur modifiant la fiche d'un AUTRE compte (modifierFiche) n'a
+    // évidemment pas à fournir le mot de passe de ce compte — c'est pourquoi changerEmail() ci-dessus n'en demande
+    // pas. Mais la route où un utilisateur change SON PROPRE e-mail doit, elle, le vérifier : l'e-mail sert à
+    // récupérer un mot de passe oublié, donc une session laissée ouverte ou volée suffirait sinon à le détourner.
+    verifierMotDePasse(id, motDePasse) {
+      const c = q.parId.get(id);
+      return !!c && verifierHash(String(motDePasse || ''), c.hash);
+    },
     changerMotDePasse(id, ancien, nouveau) {
       const c = q.parId.get(id);
       if (!c || !verifierHash(String(ancien || ''), c.hash)) throw new Error('Mot de passe actuel incorrect');
       if (String(nouveau || '').length < 8) throw new Error('Mot de passe : 8 caractères minimum');
+      if (String(nouveau).length > 200) throw new Error('Mot de passe trop long');
       q.mdp.run(hacher(String(nouveau)), id);
     },
     DUREE_SESSION,
