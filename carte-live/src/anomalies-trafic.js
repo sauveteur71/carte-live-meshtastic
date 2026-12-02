@@ -30,8 +30,12 @@ const DUREE_FENETRE = 60000; // fenêtre d'agrégation : 1 min
 const ALPHA = 2 / (24 * 60 + 1); // constante d'une EMA sur ~24 h avec un point par minute
 const JOURNAL_MAX = 300; // alarmes conservées dans le fichier (les plus anciennes sont purgées en premier)
 const ECH_PLAFOND = 100000; // évite une croissance indéfinie du compteur d'échantillons
+const CACHE_ESPACES_MS = 5 * 60000; // rafraîchissement de la correspondance nœud → espace (voir espacesDe ci-dessous)
 
-function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal = () => {} }) {
+// champs de réglage qu'un espace peut surclasser ; tout champ absent retombe sur le réglage global de la carte
+const CHAMPS_REGLAGE = ['actif', 'seuilAbsolu', 'plancher', 'facteurSurveillance', 'facteurCritique'];
+
+function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal = () => {}, espacesDe = null }) {
   const db = stockage.db;
   const fichier = path.join(path.dirname(config.fichierBase), 'anomalies-trafic.json');
   let d = {};
@@ -45,12 +49,38 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
       facteurSurveillance: FACTEUR_SURVEILLANCE_DEFAUT,
       facteurCritique: FACTEUR_CRITIQUE_DEFAUT,
       ...(d.reglages || {}),
+      // Surclassements par espace (DPS/PCS, voir secours.js) : code -> réglages partiels. Cohérent avec le principe
+      // déjà en place ailleurs dans le projet (chaque espace autonome sur ses propres options, voir OPTIONS dans
+      // secours.js) : un espace qui a un parc radio différent de la carte principale peut avoir des seuils différents,
+      // sans toucher au réglage global. Un champ absent d'un surclassement retombe sur le réglage global ci-dessus.
+      parEspace: (d.reglages && d.reglages.parEspace) || {},
     },
     baseline: d.baseline || {}, // num -> { ewma: paquets/min moyen, ech: nb de minutes prises en compte }
-    journal: Array.isArray(d.journal) ? d.journal.slice(-JOURNAL_MAX) : [], // [{ id, num, nom, niveau, valeur, seuil, heure, accusePar, heureAccuse }]
+    journal: Array.isArray(d.journal) ? d.journal.slice(-JOURNAL_MAX) : [], // [{ id, num, nom, espace, niveau, valeur, seuil, heure, accusePar, heureAccuse }]
     enAlerte: {}, // num -> niveau courant ('surveillance'|'critique'), pour ne déclencher qu'au changement d'état
   };
   let prochainId = 1 + etat.journal.reduce((m, a) => Math.max(m, a.id || 0), 0);
+
+  // Correspondance nœud -> espace, reconstruite au plus toutes les CACHE_ESPACES_MS : chaque espace est un fichier
+  // SQLite séparé (voir secours.js), la lister à chaque minute serait un gaspillage pour une attribution qui ne
+  // change presque jamais. espacesDe() attendu : () => [{ code, nom, noeuds: [num, …] }, …]
+  let capEspaces = { heure: 0, parNoeud: new Map() };
+  function espaceDuNoeud(num) {
+    if (!espacesDe) return null;
+    if (Date.now() - capEspaces.heure > CACHE_ESPACES_MS) {
+      const parNoeud = new Map();
+      try { for (const e of espacesDe() || []) for (const n of e.noeuds || []) parNoeud.set(n >>> 0, { code: e.code, nom: e.nom }); }
+      catch (err) { journal('[Anomalies trafic] correspondance espaces :', err.message); }
+      capEspaces = { heure: Date.now(), parNoeud };
+    }
+    return capEspaces.parNoeud.get(num) || null;
+  }
+  // Réglages effectifs pour un nœud : global, surclassé champ par champ par l'espace auquel il est attribué (s'il y en a un)
+  function reglagesEffectifs(num) {
+    const e = espaceDuNoeud(num);
+    const surclassement = e && etat.reglages.parEspace[e.code];
+    return surclassement ? { ...etat.reglages, ...surclassement } : etat.reglages;
+  }
 
   const idNoeud = (num) => '!' + (num >>> 0).toString(16).padStart(8, '0');
   const requeteCompte = db.prepare('SELECT de AS num, COUNT(*) AS n FROM paquets WHERE heure >= ? GROUP BY de');
@@ -71,9 +101,9 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
     sauvegardeProgrammee.unref();
   }
 
-  // Seuils applicables à un nœud donné : relatifs à sa propre moyenne s'il a assez d'historique, sinon absolus
-  function seuils(num) {
-    const r = etat.reglages;
+  // Seuils applicables à un nœud donné : relatifs à sa propre moyenne s'il a assez d'historique, sinon absolus.
+  // r peut être le réglage global ou celui, déjà fusionné, de l'espace auquel ce nœud appartient (voir reglagesEffectifs)
+  function seuils(num, r) {
     const b = etat.baseline[num];
     const rapport = r.facteurCritique / r.facteurSurveillance;
     if (!b || b.ech < ECHANTILLONS_MIN) {
@@ -95,12 +125,20 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
 
     for (const { num, n } of compte) {
       vus.add(num);
-      const s = seuils(num);
+      const r = reglagesEffectifs(num);
+      if (!r.actif) {
+        // Espace qui a désactivé la détection pour son propre parc de nœuds : on éteint un badge déjà affiché
+        // (sinon il resterait affiché indéfiniment), mais on ne touche pas à la moyenne pendant que c'est coupé
+        if (etat.enAlerte[num]) { delete etat.enAlerte[num]; changement = true; diffuser({ genre: 'anomalie-trafic', num, id: idNoeud(num), niveau: null }); }
+        continue;
+      }
+      const s = seuils(num, r);
       const niveau = n >= s.critique ? 'critique' : n >= s.surveillance ? 'surveillance' : null;
 
       if (niveau) {
         if (etat.enAlerte[num] !== niveau) {
-          const a = { id: prochainId++, num, nom: nomNoeud(num), niveau, valeur: n, seuil: niveau === 'critique' ? s.critique : s.surveillance, heure: Date.now(), accusePar: null, heureAccuse: null };
+          const e = espaceDuNoeud(num);
+          const a = { id: prochainId++, num, nom: nomNoeud(num), espace: e ? e.code : null, niveau, valeur: n, seuil: niveau === 'critique' ? s.critique : s.surveillance, heure: Date.now(), accusePar: null, heureAccuse: null };
           etat.journal.push(a);
           if (etat.journal.length > JOURNAL_MAX) etat.journal.splice(0, etat.journal.length - JOURNAL_MAX);
           etat.enAlerte[num] = niveau;
@@ -146,14 +184,17 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
   minuteur.unref();
 
   // Résumé envoyé dans l'état périodique (genre: 'etat'), pour qu'un navigateur qui vient de se connecter
-  // affiche tout de suite les badges en cours, sans attendre le prochain changement
-  function enAlerteActuel() {
-    return Object.entries(etat.enAlerte).map(([num, niveau]) => ({ num: Number(num), id: idNoeud(Number(num)), niveau }));
+  // affiche tout de suite les badges en cours, sans attendre le prochain changement. espace : ne garder que les
+  // nœuds de cet espace (pour la vue autonome d'un responsable DPS/PCS, voir server.js).
+  function enAlerteActuel({ espace = null } = {}) {
+    return Object.entries(etat.enAlerte)
+      .map(([num, niveau]) => ({ num: Number(num), id: idNoeud(Number(num)), niveau }))
+      .filter((x) => !espace || (espaceDuNoeud(x.num) || {}).code === espace);
   }
 
-  function listeJournal({ depuis = 0, nonAcquittees = false } = {}) {
+  function listeJournal({ depuis = 0, nonAcquittees = false, espace = null } = {}) {
     return etat.journal
-      .filter((a) => a.heure >= depuis && (!nonAcquittees || !a.accusePar))
+      .filter((a) => a.heure >= depuis && (!nonAcquittees || !a.accusePar) && (!espace || a.espace === espace))
       .slice(-200)
       .reverse();
   }
@@ -165,22 +206,56 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
     return a;
   }
 
-  function enregistrerReglages(b) {
-    const r = { ...etat.reglages };
+  // Validation commune aux réglages globaux et à un surclassement d'espace (b peut être partiel dans les deux cas :
+  // seuls les champs présents sont validés et appliqués, fusionnés sur base)
+  function validerChamps(b, base) {
+    const r = { ...base };
     if (b.actif !== undefined) r.actif = !!b.actif;
     if (b.seuilAbsolu !== undefined) r.seuilAbsolu = Math.max(1, Math.min(100000, Math.round(Number(b.seuilAbsolu)) || SEUIL_ABSOLU_DEFAUT));
     if (b.plancher !== undefined) r.plancher = Math.max(1, Math.min(10000, Math.round(Number(b.plancher)) || PLANCHER_DEFAUT));
     if (b.facteurSurveillance !== undefined) r.facteurSurveillance = Math.max(1.5, Math.min(50, Number(b.facteurSurveillance) || FACTEUR_SURVEILLANCE_DEFAUT));
-    if (b.facteurCritique !== undefined) r.facteurCritique = Math.max(r.facteurSurveillance, Math.min(100, Number(b.facteurCritique) || FACTEUR_CRITIQUE_DEFAUT));
-    etat.reglages = r;
+    if (b.facteurCritique !== undefined) r.facteurCritique = Math.max(r.facteurSurveillance || FACTEUR_SURVEILLANCE_DEFAUT, Math.min(100, Number(b.facteurCritique) || FACTEUR_CRITIQUE_DEFAUT));
+    return r;
+  }
+
+  function enregistrerReglages(b) {
+    const { parEspace } = etat.reglages;
+    etat.reglages = { ...validerChamps(b, etat.reglages), parEspace };
     sauver();
-    return { ...r };
+    return { ...etat.reglages };
+  }
+
+  // Surclassement d'un espace DPS/PCS (voir secours.js) : seuls les champs fournis sont gardés, le reste retombe
+  // sur le réglage global au moment de l'analyse (reglagesEffectifs), pas figé ici — un changement du réglage
+  // global s'applique donc aussi aux espaces qui n'ont pas surclassé ce champ.
+  function enregistrerReglagesEspace(code, b) {
+    if (!code) throw new Error('Code d’espace requis');
+    const champsFournis = Object.fromEntries(CHAMPS_REGLAGE.filter((c) => b[c] !== undefined).map((c) => [c, b[c]]));
+    const validees = validerChamps(champsFournis, etat.reglages);
+    const surclassement = Object.fromEntries(CHAMPS_REGLAGE.filter((c) => champsFournis[c] !== undefined).map((c) => [c, validees[c]]));
+    etat.reglages = { ...etat.reglages, parEspace: { ...etat.reglages.parEspace, [code]: surclassement } };
+    sauver();
+    return { ...surclassement };
+  }
+
+  function supprimerReglagesEspace(code) {
+    const parEspace = { ...etat.reglages.parEspace };
+    delete parEspace[code];
+    etat.reglages = { ...etat.reglages, parEspace };
+    sauver();
+  }
+
+  function reglagesEspace(code) {
+    return { ...(etat.reglages.parEspace[code] || {}) };
   }
 
   return {
     analyserMinute, // exposé pour les tests
     reglages: () => ({ ...etat.reglages }),
     enregistrerReglages,
+    reglagesEspace,
+    enregistrerReglagesEspace,
+    supprimerReglagesEspace,
     enAlerteActuel,
     listeJournal,
     acquitter,

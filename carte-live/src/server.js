@@ -2294,6 +2294,22 @@ app.post('/api/anomalies-trafic/:id/acquitter', (req, res) => {
   const u = utilisateur(req);
   try { res.json(anomaliesTrafic.acquitter(req.params.id, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
+// Surclassement des seuils pour un espace DPS/PCS donné (voir secours.js) : réservé au gestionnaire/admin de la
+// carte, comme les autres réglages d'anomalies-trafic — un espace ne peut pas encore régler ça lui-même (voir la
+// vue en lecture seule plus bas, /api/secours/:code/anomalies-trafic, pour ses responsables).
+app.get('/api/reglages/anomalies-trafic/espaces/:code', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  res.json(anomaliesTrafic.reglagesEspace(req.params.code));
+});
+app.post('/api/reglages/anomalies-trafic/espaces/:code', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try { res.json(anomaliesTrafic.enregistrerReglagesEspace(req.params.code, req.body || {})); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.delete('/api/reglages/anomalies-trafic/espaces/:code', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  anomaliesTrafic.supprimerReglagesEspace(req.params.code);
+  res.json({ ok: true });
+});
 
 // Recherche dans les messages (Meshtastic et MeshCore) : mots du texte, nom ou identifiant de l'expéditeur (et du
 // destinataire d'un message direct). Mêmes droits que /api/messages et /api/mc/messages : membres connectés ;
@@ -4294,8 +4310,6 @@ modulesCrisePrets = true; // à partir d'ici, une ReferenceError dans crisePaque
 setInterval(() => { try { if (urgence.actif()) rafraichirEtat(); } catch (e) { journal('[Urgence]', e.message); } }, 10000).unref();
 // ---- Messages-balises et détection des messages « alerte » (résilience / aide à la population) ----------------
 const alertesMessages = require('./alertes-messages').creerAlertesMessages({ config, journal });
-// ---- Détecteur d'anomalies de trafic (débit de paquets anormal par nœud) : voir anomalies-trafic.js -----------
-const anomaliesTrafic = require('./anomalies-trafic').creerAnomaliesTrafic({ stockage, config, diffuser, journal });
 const balises = require('./balises').creerBalises(path.dirname(config.fichierBase));
 // Un envoi par balise toutes les ENVOI_BALISE_COOLDOWN_MS au minimum, par compte : une balise part en LoRa (duty
 // cycle réglementé, voir administration.envoyerTexte) ; un bénévole qui reclique par réflexe ne doit pas saturer
@@ -4431,6 +4445,13 @@ const secours = require('./secours').creerSecours({ config, journal,
 const reqSanteSecours = stockage.db.prepare('SELECT batterie, tension, heure_telemetrie FROM noeuds WHERE num = ?');
 const reqTraceSecours = stockage.db.prepare('SELECT lat, lon, heure FROM positions WHERE num = ? AND heure >= ? ORDER BY heure LIMIT 5000');
 const reqNoeudsSecours = stockage.db.prepare('SELECT num, nom_court, nom_long, dernier_vu FROM noeuds ORDER BY dernier_vu DESC LIMIT 3000');
+// ---- Détecteur d'anomalies de trafic (débit de paquets anormal par nœud) : voir anomalies-trafic.js -----------
+// Instancié ici (après « secours ») pour pouvoir lui donner la correspondance nœud → espace DPS/PCS : chaque
+// espace peut surclasser ses propres seuils (voir OPTIONS/autonomie par espace dans secours.js).
+const anomaliesTrafic = require('./anomalies-trafic').creerAnomaliesTrafic({
+  stockage, config, diffuser, journal,
+  espacesDe: () => secours.lister().map((e) => ({ code: e.code, nom: e.nom, noeuds: (e.noeudsAttribues || []).map((n) => n.num) })),
+});
 const adminSecours = (f) => (req, res) => {
   const u = utilisateur(req);
   if (!u || u.role !== 'admin') return res.status(403).json({ erreur: 'Réservé aux administrateurs de la carte' });
@@ -4489,6 +4510,13 @@ app.post('/api/secours/:code/reperes', routeSecours((req, b, e, compte) => { gar
 app.patch('/api/secours/:code/reperes/:id', routeSecours((req, b, e, compte) => { gardeReperes(e, compte); return e.majRepere(req.params.id, b, e.signature(compte)); }));
 app.post('/api/secours/:code/reperes/:id/diffuser', routeSecours((req, b, e, compte) => e.diffuserRepere(req.params.id, b, compte)));
 app.get('/api/secours/:code/equipes/:id/trace', routeSecours((req, b, e) => e.trace(req.params.id, req.query.heures)));
+// Anomalies de trafic concernant les nœuds de CET espace uniquement (voir anomalies-trafic.js) : lecture seule,
+// réservée aux responsables (le réglage des seuils reste du ressort de l'administrateur de la carte pour l'instant).
+app.get('/api/secours/:code/anomalies-trafic', routeSecours((req, b, e) => ({
+  enAlerte: anomaliesTrafic.enAlerteActuel({ espace: e.code }),
+  journal: anomaliesTrafic.listeJournal({ espace: e.code }),
+  reglages: anomaliesTrafic.reglagesEspace(e.code),
+}), { responsable: true }));
 app.get('/api/secours/:code/rapport.html', (req, res) => {
   const x = sessionSecours(req);
   if (!x) return res.status(401).json({ erreur: 'Connexion à cet espace requise' });
