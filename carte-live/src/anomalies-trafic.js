@@ -16,7 +16,9 @@
 // s'inspire de ce qui se fait ailleurs dans l'écosystème Meshtastic/MeshCore.
 
 const path = require('path');
+const { performance } = require('perf_hooks');
 const { ecrireSur, lireJson } = require('./fichiers');
+const { noter: noterTache } = require('./sante-carte');
 
 const SEUIL_ABSOLU_DEFAUT = 60; // paquets/min : seuil "critique" appliqué tant qu'un nœud n'a pas d'historique fiable
 const PLANCHER_DEFAUT = 5; // paquets/min minimum avant qu'un seuil relatif ne s'applique (un nœud très calme ne doit
@@ -134,7 +136,13 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
     if (changement || compte.length) sauver();
   }
 
-  const minuteur = setInterval(() => { try { analyserMinute(); } catch (e) { journal('[Anomalies trafic]', e.message); } }, DUREE_FENETRE);
+  // Durée réelle de l'analyse remontée au tableau de bord santé existant (sante-carte.js) : visible à côté des
+  // autres tâches périodiques (purge, statistiques…), pour vérifier en direct que ça reste négligeable.
+  const minuteur = setInterval(() => {
+    const t0 = performance.now();
+    try { analyserMinute(); } catch (e) { journal('[Anomalies trafic]', e.message); }
+    finally { noterTache('anomalies de trafic (analyse 1 min)', performance.now() - t0); }
+  }, DUREE_FENETRE);
   minuteur.unref();
 
   // Résumé envoyé dans l'état périodique (genre: 'etat'), pour qu'un navigateur qui vient de se connecter
