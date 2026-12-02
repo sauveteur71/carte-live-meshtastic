@@ -157,7 +157,10 @@ function decoderCharge(portnum, payload) {
   try {
     switch (portnum) {
       case 1: {
-        const t = Buffer.from(payload).toString('utf8');
+        // correction (sécurité I5) : rien ne bornait la taille d'un message texte — un paquet MQTT forgé (donc pas
+        // soumis aux contraintes réelles d'une charge utile LoRa) pouvait porter un texte de plusieurs dizaines de
+        // Ko, gardé tel quel en base et renvoyé à chaque lecture.
+        const t = Buffer.from(payload).toString('utf8').slice(0, 240);
         return { resume: '« ' + (t.length > 60 ? t.slice(0, 60) + '…' : t) + ' »', texte: t };
       }
       case 3: {
@@ -173,11 +176,12 @@ function decoderCharge(portnum, payload) {
       }
       case 4: {
         const u = User.decode(payload);
+        // correction (sécurité I5) : noms bornés à 40 caractères (NodeInfo forgé)
+        const nomLong = u.longName ? String(u.longName).slice(0, 40) : null, nomCourt = u.shortName ? String(u.shortName).slice(0, 40) : null;
         return {
-          resume: `${u.longName || '?'} (${u.shortName || '?'})`,
+          resume: `${nomLong || '?'} (${nomCourt || '?'})`,
           utilisateur: {
-            nomLong: u.longName || null,
-            nomCourt: u.shortName || null,
+            nomLong, nomCourt,
             materiel: MATERIELS[u.hwModel] || null,
             role: ROLES[u.role || 0] || 'CLIENT',
             licencie: !!u.isLicensed,
@@ -193,9 +197,11 @@ function decoderCharge(portnum, payload) {
       case 8: {
         const w = Waypoint.decode(payload);
         const lat = w.latitudeI != null ? coord(w.latitudeI) : null, lon = w.longitudeI != null ? coord(w.longitudeI) : null;
+        // correction (sécurité I5) : nom/description bornés (waypoint forgé)
+        const nom = w.name ? String(w.name).slice(0, 40) : '', description = w.description ? String(w.description).slice(0, 240) : '';
         return {
-          resume: w.name || 'Point de repère',
-          pointRepere: { id: w.id >>> 0, lat, lon, expire: w.expire || 0, nom: w.name || '', description: w.description || '', icone: w.icon || 0, verrou: w.lockedTo || 0 },
+          resume: nom || 'Point de repère',
+          pointRepere: { id: w.id >>> 0, lat, lon, expire: w.expire || 0, nom, description, icone: w.icon || 0, verrou: w.lockedTo || 0 },
         };
       }
       case 67: {
@@ -262,28 +268,32 @@ function decoderCharge(portnum, payload) {
       case 70: {
         const r = RouteDiscovery.decode(payload);
         const n = (r.route || []).length;
+        // correction (sécurité I5) : un traceroute réel ne dépasse jamais hopLimit (7 au maximum du protocole) —
+        // borné à 8 par prudence contre un RouteDiscovery forgé avec une liste de sauts démesurée
         return {
           resume: `Traceroute · ${n} saut${n > 1 ? 's' : ''} intermédiaire${n > 1 ? 's' : ''}`,
           traceroute: {
-            aller: (r.route || []).map((x) => x >>> 0),
-            snrAller: (r.snrTowards || []).map((x) => x / 4),
-            retour: (r.routeBack || []).map((x) => x >>> 0),
-            snrRetour: (r.snrBack || []).map((x) => x / 4),
+            aller: (r.route || []).slice(0, 8).map((x) => x >>> 0),
+            snrAller: (r.snrTowards || []).slice(0, 8).map((x) => x / 4),
+            retour: (r.routeBack || []).slice(0, 8).map((x) => x >>> 0),
+            snrRetour: (r.snrBack || []).slice(0, 8).map((x) => x / 4),
           },
         };
       }
       case 71: {
         const v = NeighborInfo.decode(payload);
-        const voisins = (v.neighbors || []).map((x) => ({ num: x.nodeId >>> 0, snr: nombreOuNull(x.snr) }));
+        // correction (sécurité I5) : liste de voisins bornée (NeighborInfo forgé avec un tableau démesuré)
+        const voisins = (v.neighbors || []).slice(0, 32).map((x) => ({ num: x.nodeId >>> 0, snr: nombreOuNull(x.snr) }));
         return { resume: `${voisins.length} voisin${voisins.length > 1 ? 's' : ''} direct${voisins.length > 1 ? 's' : ''}`, voisinage: { noeud: v.nodeId >>> 0, voisins } };
       }
       case 73: {
         const m = MapReport.decode(payload);
+        const nomLong = m.longName ? String(m.longName).slice(0, 40) : null; // (sécurité I5)
         return {
-          resume: `${m.longName || '?'} · ${PRESETS[m.modemPreset] || ''} · fw ${m.firmwareVersion || '?'}`,
+          resume: `${nomLong || '?'} · ${PRESETS[m.modemPreset] || ''} · fw ${m.firmwareVersion || '?'}`,
           rapportCarte: {
-            nomLong: m.longName || null,
-            nomCourt: m.shortName || null,
+            nomLong,
+            nomCourt: m.shortName ? String(m.shortName).slice(0, 40) : null,
             role: ROLES[m.role || 0] || 'CLIENT',
             materiel: MATERIELS[m.hwModel] || null,
             firmware: m.firmwareVersion || null,
@@ -318,8 +328,13 @@ function decoderMessage(topic, message, canaux) {
   const type = i2 >= 0 ? morceaux[i2 + 1] : null;
 
   if (type === 'stat') {
-    const passerelle = morceaux[morceaux.length - 1];
-    return { genre: 'statut', passerelle, num: numDepuisId(passerelle), etat: message.toString().trim() };
+    // correction (sécurité I5) : la seule valeur réellement publiée par un nœud passerelle est « online »/« offline »
+    // (voir Meshtastic MQTT) ; rien ne bornait avant ce que ce sujet pouvait contenir, ni en valeur ni en taille —
+    // un sujet /2/stat/* forgé pouvait écrire un texte arbitraire (et arbitrairement long) dans etat_passerelle,
+    // ensuite relu tel quel par /api/noeuds sans distinction d'authenticité.
+    const passerelle = String(morceaux[morceaux.length - 1] || '').slice(0, 40);
+    const brut = message.toString().trim().toLowerCase();
+    return { genre: 'statut', passerelle, num: numDepuisId(passerelle), etat: brut === 'online' || brut === 'offline' ? brut : null };
   }
   if (type !== 'e' && type !== 'map') return null; // le JSON (/2/json) est ignoré : on décode le protobuf
 
@@ -340,9 +355,12 @@ function decoderMessage(topic, message, canaux) {
     de,
     vers,
     diffusion: vers === DIFFUSION,
-    passerelle: env.gatewayId || null,
+    // correction (sécurité I5) : gatewayId/channelId bornés (ces chaînes, lues du sujet MQTT ou de l'enveloppe,
+    // finissent en base — noeuds.id pour la passerelle, paquets.canal pour le canal — sans contrainte de taille
+    // autrement)
+    passerelle: env.gatewayId ? String(env.gatewayId).slice(0, 40) : null,
     numPasserelle: numDepuisId(env.gatewayId),
-    canalTopic: type === 'map' ? 'map' : env.channelId || morceaux[i2 + 2] || null,
+    canalTopic: type === 'map' ? 'map' : (env.channelId || morceaux[i2 + 2] || null) && String(env.channelId || morceaux[i2 + 2]).slice(0, 40),
     canal: null,
     sujet: i2 >= 0 ? morceaux.slice(0, i2).join('/') : topic,
     pki: !!p.pkiEncrypted,
@@ -370,7 +388,16 @@ function decoderMessage(topic, message, canaux) {
   if (p.decoded) {
     data = p.decoded;
     evt.dechiffre = true;
-    evt.canal = evt.canalTopic;
+    // correction (sécurité I6) : un paquet « decoded » (en clair) n'est jamais passé par le chiffrement d'un canal
+    // — avant, son canal était simplement celui annoncé par le sujet MQTT, sans aucune vérification : n'importe
+    // qui avec un accès en publication sur le broker pouvait ainsi forger un paquet en clair prétendant venir
+    // d'un canal normalement chiffré (y compris le canal réservé d'un espace Secours), et le faire traiter comme
+    // authentique (jusqu'à déclencher le mode urgence). On ne fait confiance au nom de canal annoncé que s'il
+    // correspond à un canal explicitement configuré SANS clé (mode licencié radioamateur) ; sinon le paquet n'est
+    // attribué à aucun canal nommé et reste marqué non authentifié.
+    const c = canaux.find((x) => x.nom === evt.canalTopic);
+    if (c && !c.cle) evt.canal = evt.canalTopic;
+    else evt.nonAuthentifie = true;
   } else if (p.encrypted && p.encrypted.length) {
     if (p.pkiEncrypted) {
       evt.chiffrement = 'PKI (message privé)';

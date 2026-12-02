@@ -146,10 +146,18 @@ function ouvrirSession(req, res, compte) {
 // Adresse réelle du client (sans tenir compte des en-têtes de proxy, falsifiables)
 // Une requête passée par un proxy inversé (en-têtes X-Forwarded-For…) n'est jamais considérée comme locale :
 // derrière Nginx / Traefik / Cloudflare, l'adresse vue est celle du proxy, pas celle du visiteur.
+// correction (sécurité I11) : limité à la seule boucle locale (127.0.0.1 / ::1), et non à toute la plage
+// « réseau privé » (10.x, 192.168.x, 172.16-31.x…) comme avant. Cette fonction ne sert qu'à décider si le
+// code d'installation (créer le compte admin, ou écraser toutes les données via /api/restauration-complete)
+// peut être contourné : une plage trop large est dangereuse ici, car 172.16-31.x.x correspond exactement aux
+// sous-réseaux par défaut de Docker. En Docker rootless, Docker Desktop, Podman ou derrière un proxy userland,
+// un visiteur Internet légitime (pas seulement un attaquant) peut se présenter avec une adresse socket dans
+// cette plage sans aucun en-tête falsifié, et serait alors à tort autorisé à s'auto-promouvoir administrateur
+// sans code. Seule la boucle locale garantit que la requête vient de la machine qui héberge le conteneur.
 function ipPrivee(req) {
   if (req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers.forwarded || req.headers['cf-connecting-ip']) return false;
   const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  return ip === '127.0.0.1' || ip === '::1' || /^10\./.test(ip) || /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip) || /^f[cd]/i.test(ip);
+  return ip === '127.0.0.1' || ip === '::1';
 }
 
 const tentatives = new Map();
@@ -804,6 +812,12 @@ app.post('/api/relief/recalculer', (req, res) => {
 app.get('/api/relief/couvrir', async (req, res) => {
   const lat = Number(req.query.lat), lon = Number(req.query.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ erreur: 'Point invalide' });
+  // correction (sécurité I9) : ce calcul (comme couvrir-points/relier/couverture-multi/couverture-reseau/
+  // optimisation/budget/plan-zone plus bas) tourne sur le thread principal (voir relief.js) - sans cette limite,
+  // une boucle de requêtes anonymes dégrade l'ingestion des paquets et la diffusion pour tout le monde, y compris
+  // en pleine intervention. Même limite que /api/relief/couverture : 20 calculs par quart d'heure et par adresse
+  // pour un visiteur non connecté, aucune limite pour un membre.
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' });
   const o = optsRelief(req.query);
   if (req.query.reseau === 'meshcore') { o.noeuds = repeteursMc(); o.preset = o.preset || 'MESHCORE_FR'; }
   const RR = R(req, { lat, lon }); await reliefPret(RR);
@@ -813,6 +827,7 @@ app.get('/api/relief/couvrir', async (req, res) => {
 app.get('/api/relief/couvrir-points', async (req, res) => {
   const cibles = String(req.query.pts || '').split(';').map((x) => x.split(',').map(Number)).filter((x) => x.length === 2 && x.every(Number.isFinite)).slice(0, 5).map(([lat, lon], i) => ({ lat, lon, nom: `Point ${i + 1}` }));
   if (cibles.length < 2) return res.status(400).json({ erreur: 'Indiquer au moins deux points' });
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
   const o = optsRelief(req.query);
   if (req.query.reseau === 'meshcore') { o.noeuds = repeteursMc(); o.preset = o.preset || 'MESHCORE_FR'; }
   const RR = R(req, ...cibles); await reliefPret(RR);
@@ -825,6 +840,7 @@ app.get('/api/relief/relier', async (req, res) => {
   const q = req.query, n = (v) => Number(v);
   const a = { lat: n(q.aLat), lon: n(q.aLon), nom: q.aNom ? String(q.aNom).slice(0, 60) : 'Départ' }, b = { lat: n(q.bLat), lon: n(q.bLon), nom: q.bNom ? String(q.bNom).slice(0, 60) : 'Arrivée' };
   if (![a.lat, a.lon, b.lat, b.lon].every(Number.isFinite)) return res.status(400).json({ erreur: 'Points invalides' });
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
   const o = optsRelief(q);
   if (q.hA) o.hauteurA = Math.min(Math.max(Number(q.hA) || 2, 0.5), 60);
   if (q.hB) o.hauteurB = Math.min(Math.max(Number(q.hB) || 2, 0.5), 60);
@@ -882,16 +898,18 @@ app.get('/api/relief/couverture-multi', async (req, res) => {
   const cle = JSON.stringify(['multi', RR.code, sites, o, (RR.calibration() || {}).date]);
   let r = RR.pret() ? cacheCouverture.get(cle) : null;
   if (!r) {
+    if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
     try { r = await calculPartage(cle, async () => garderCouverture(cle, await RR.couverturePngMulti(sites, o))); } catch (e) { return res.status(503).json({ erreur: e.message }); }
   }
   res.json({ image: `/api/relief/couverture/${r.id}.png`, emprise: RR.emprise(), departement: RR.etat().departement, surfaceKm2: r.surfaceKm2, surfaceZoneKm2: r.surfaceZoneKm2, pctZone: r.pctZone, sites: r.sites, env: r.env, rayonKm: r.rayonKm, approximatif: !!r.approximatif, reliefApprox: r.reliefApprox || null });
 });
 // Couverture actuelle du réseau (relais et passerelles détectés) : ?reseau=meshcore pour les répéteurs MeshCore
-async function couvertureReseauCachee(RR, o, reseauCle) {
+async function couvertureReseauCachee(RR, o, reseauCle, limite) {
   const versionFiches = Object.values(installations.toutes()).reduce((m, f) => Math.max(m, f.maj || 0), 0);
   const cle = JSON.stringify(['reseau', RR.code, reseauCle, o.hn || 6, Math.floor(Date.now() / 600000), (RR.calibration() || {}).date, versionFiches]);
   let r = RR.pret() ? cacheCouverture.get(cle) : null;
   if (!r) {
+    if (limite && limite()) throw Object.assign(new Error('Trop de calculs : réessayez dans quelques minutes'), { statut: 429 }); // (sécurité I9)
     r = await calculPartage(cle, async () => { const x = await RR.couvertureReseau(o); return x.vide ? x : garderCouverture(cle, x); });
   }
   return r;
@@ -906,7 +924,8 @@ app.get('/api/relief/couverture-reseau', async (req, res) => {
   if (req.query.hn) o.hn = Math.min(Math.max(Number(req.query.hn) || 6, 0.5), 60);
   // La calibration (pertes d'environnement) fait partie de la clé : un calcul fait avant elle serait trop optimiste
   let r;
-  try { r = await couvertureReseauCachee(RR, o, (req.query.reseau || 'mt') + (actifsSeuls ? ':actifs' : '')); } catch (e) { return res.status(503).json({ erreur: e.message }); }
+  const limite = estMembre(req) ? null : () => limiterCalcul(req.ip); // (sécurité I9)
+  try { r = await couvertureReseauCachee(RR, o, (req.query.reseau || 'mt') + (actifsSeuls ? ':actifs' : ''), limite); } catch (e) { return res.status(e.statut || 503).json({ erreur: e.message }); }
   if (r.vide) return res.json({ noeuds: [], vide: true, actifsSeuls });
   const { image, ...reste } = r;
   res.json({ ...reste, image: `/api/relief/couverture/${r.id}.png`, emprise: RR.emprise(), actifsSeuls });
@@ -932,6 +951,7 @@ app.get('/api/relief/optimisation', async (req, res) => {
   const cle = JSON.stringify([RR.code, rayon, acces, (RR.classement() || {}).date, Math.floor(Date.now() / 3600000)]);
   let o = optimisations.get(cle);
   if (!o || req.query.recalculer === '1') {
+    if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
     o = { etat: 'calcul', progression: 0 };
     optimisations.set(cle, o);
     if (optimisations.size > 10) optimisations.delete(optimisations.keys().next().value);
@@ -975,6 +995,7 @@ async function communesDepartement(code) {
 // Plan à budget : n relais, coûts unitaires (€) facultatifs
 app.get('/api/relief/budget', async (req, res) => {
   const RR = R(req);
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9) — planBudget() n'est pas mis en cache, contrairement aux autres calculs de relief
   let communes = [];
   try { communes = await communesDepartement(RR.code); } catch (e) { journal('[Budget] communes :', e.message); }
   const filtre = ['voiture', '4x4', 'pied'].includes(req.query.acces) ? req.query.acces : null;
@@ -989,6 +1010,7 @@ app.get('/api/relief/budget', async (req, res) => {
 app.post('/api/relief/simulation', async (req, res) => {
   const RR = R(req);
   if (!(await reliefPret(RR, 12000, true))) return res.status(503).json({ erreur: messageChargement(RR) });
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
   const b = req.body || {};
   const o = optsRelief(req.query);
   if (req.query.reseau === 'meshcore') { o.noeuds = repeteursMc(); o.preset = o.preset || 'MESHCORE_FR'; }
@@ -1028,6 +1050,7 @@ let planZoneEnCours = 0;
 app.post('/api/relief/plan-zone', async (req, res) => {
   const b = req.body || {};
   if (planZoneEnCours >= 2) return res.status(429).json({ erreur: 'Deux études de zone sont déjà en cours : réessayez dans un instant' });
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
   const filtre = ['voiture', '4x4', 'pied'].includes(b.acces) ? b.acces : null;
   const RR = R(req);
   planZoneEnCours++;
@@ -2811,27 +2834,36 @@ function preparerCodeInstallation() {
   }
   journal('==================================================================');
   journal(`Installation : code d'installation ${codeInstallationAuto}`);
-  journal('À saisir dans la carte pour créer le compte administrateur (inutile depuis le réseau local).');
+  journal('À saisir dans la carte pour créer le compte administrateur (inutile seulement depuis le serveur lui-même).');
   journal('==================================================================');
 }
 setTimeout(preparerCodeInstallation, 1500);
-app.get('/api/installation', (req, res) => res.json({
-  requise: comptes.installationRequise(),
-  codeRequis: !!config.admin.motDePasse || !ipPrivee(req),
-  codeAuto: !config.admin.motDePasse,
-  reseauLocal: ipPrivee(req),
-  // Configuration actuelle (fichier .env) proposée par défaut, sans secrets
-  actuel: {
-    titre: config.carte.titre, departement: config.departement.code,
-    mqtt: { url: config.mqtt.url, racine: config.mqtt.racine, utilisateur: config.mqtt.utilisateur, motDePasseDefini: !!config.mqtt.motDePasse },
-    canaux: config.canaux.map((c) => c.nom),
-  },
-}));
+app.get('/api/installation', (req, res) => {
+  const requise = comptes.installationRequise();
+  res.json({
+    requise,
+    codeRequis: !!config.admin.motDePasse || !ipPrivee(req),
+    codeAuto: !config.admin.motDePasse,
+    reseauLocal: ipPrivee(req),
+    // correction (sécurité I7) : cette route GET n'a jamais demandé de compte ni de code — elle doit rester
+    // lisible pour que l'assistant d'installation s'affiche, mais seulement TANT QUE l'installation reste à
+    // faire. Avant, elle restait accessible indéfiniment après coup à n'importe quel visiteur anonyme, et
+    // renvoyait l'URL MQTT en clair (mot de passe compris si l'URL est de la forme mqtt://utilisateur:motdepasse@
+    // hôte) : masquerUrl() est maintenant systématique, comme pour les autres écrans qui affichent cette URL.
+    ...(requise ? {
+      actuel: {
+        titre: config.carte.titre, departement: config.departement.code,
+        mqtt: { url: masquerUrl(config.mqtt.url), racine: config.mqtt.racine, utilisateur: config.mqtt.utilisateur, motDePasseDefini: !!config.mqtt.motDePasse },
+        canaux: config.canaux.map((c) => c.nom),
+      },
+    } : {}),
+  });
+});
 app.post('/api/installation', (req, res) => {
   if (!comptes.installationRequise()) return res.status(409).json({ erreur: 'L’installation est déjà faite : connectez-vous' });
   if (limiter(req.ip)) return res.status(429).json({ erreur: 'Trop de tentatives, réessayez dans 15 minutes' });
   const b = req.body || {};
-  // Sécurité : code d'installation (ADMIN_MOT_DE_PASSE du .env) s'il existe, sinon réseau local uniquement
+  // Sécurité : code d'installation (ADMIN_MOT_DE_PASSE du .env) s'il existe, sinon boucle locale uniquement (I11)
   if (config.admin.motDePasse) {
     const a = crypto.createHash('sha256').update(String(b.code || '')).digest(), c = crypto.createHash('sha256').update(config.admin.motDePasse).digest();
     if (!crypto.timingSafeEqual(a, c)) return res.status(403).json({ erreur: 'Code d’installation incorrect' });
@@ -3571,6 +3603,7 @@ function brancherCompanionFlux(flux, nom, source, role, compte = null) {
   diffuserEtatMc();
 }
 wss.on('connection', (ws, req) => {
+  ws.req = req; // conservé pour revalider la session périodiquement (voir la boucle de battements ci-dessous)
   ws.admin = estMembre(req);
   ws.gestion = estGestion(req); // alertes des secteurs et journal de crise : gestionnaires et administrateurs seulement
   ws.vivant = true;
@@ -3581,6 +3614,12 @@ setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.vivant) { ws.terminate(); continue; }
     ws.vivant = false;
+    // correction (sécurité I8) : admin/gestion étaient figés à la connexion et jamais revus ensuite - un compte
+    // désactivé, supprimé, rétrogradé ou déconnecté « partout » (comptes.js) continuait sinon de recevoir textes,
+    // positions exactes et alertes d'urgence tant que son onglet restait ouvert. comptes.lireJeton (utilisateur())
+    // revérifie déjà la version du compte à chaque appel (jetons signés avec version de compte) : il suffit de
+    // rappeler estMembre/estGestion ici, à chaque battement (~30 s), plutôt qu'une seule fois à la connexion.
+    if (ws.req) { ws.admin = estMembre(ws.req); ws.gestion = estGestion(ws.req); }
     ws.ping();
   }
 }, 30000);
@@ -3813,19 +3852,28 @@ function traiterMessageMqtt(topic, message) {
 // d'un message de détresse (mode urgence) reste active pour tous les nœuds.
 function versSections(evt) {
   let pris = false;
-  try { pris = !!secours.recu(evt); } catch { /* pas encore prêt */ }
+  try { pris = !!secours.recu(evt); }
+  catch (e) {
+    // correction (sécurité I3) : avant, TOUTE exception ici (ReferenceError au démarrage comme vrai bug, base
+    // d'un espace momentanément verrouillée, SQLITE_BUSY…) était avalée en silence et traitée comme « non pris » —
+    // un paquet censé rester dans un espace Secours partait alors vers la carte, la passerelle et l'ADRASEC, sans
+    // même une ligne au journal pour le remarquer. Seul le cas attendu (module pas encore prêt au tout début du
+    // démarrage) reste silencieux ; une vraie erreur est journalisée ET fait échouer FERMÉ (le paquet est traité
+    // comme réservé, au pire laissé de côté, jamais diffusé plus largement par erreur).
+    if (!(e instanceof ReferenceError)) { journal('[Secours]', e.message); pris = true; }
+  }
   if (pris) {
     evt.reserve = true; evt.contenu = null; if (evt.port !== 'texte') evt.resume = 'Réservé à un espace Secours';
     // Un nœud peut aussi être celui d'un membre de l'ADRASEC : son message direct lui parvient, pas ce qui passe sur le canal réservé à un espace
-    if (evt.port === 'texte' && evt.texte && !secours.surCanalReserve(evt)) { try { adrasec.texteRecu(evt); } catch { /* pas encore prêt */ } }
+    if (evt.port === 'texte' && evt.texte && !secours.surCanalReserve(evt)) { try { adrasec.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[ADRASEC]', e.message); } }
   }
   else {
-    if (evt.port === 'waypoint' && evt.pointRepere) { try { signalements.recu(evt); } catch { /* pas encore prêt */ } }
+    if (evt.port === 'waypoint' && evt.pointRepere) { try { signalements.recu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Signalements]', e.message); } }
     versPasserelleRadio(evt);
     if (evt.port === 'texte' && evt.texte) {
-      if (/^Pager ACK/i.test(evt.texte)) { try { signalements.texteRecu(evt); } catch { /* pas encore prêt */ } }
-      try { equipes.texteRecu(evt); } catch { /* pas encore prêt */ }
-      try { adrasec.texteRecu(evt); } catch { /* pas encore prêt */ }
+      if (/^Pager ACK/i.test(evt.texte)) { try { signalements.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Signalements]', e.message); } }
+      try { equipes.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Équipes]', e.message); }
+      try { adrasec.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[ADRASEC]', e.message); }
     }
   }
   crisePaquet(evt);

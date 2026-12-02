@@ -43,6 +43,10 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
   // télémétrie, mais ce n'est pas une tension de pile Li-ion : le seuil global n'a alors aucun sens pour lui.
   const sansAlerteBatterie = (num) => { try { return !!installations && installations.sansAlerteBatterie(num); } catch { return false; } };
   const alertesActives = new Map(); // clé -> alerte (avec date de début)
+  // Canaux dont la clé est absente ou celle par défaut (« AQ== »/« 1PG7OiApB1nwvP+rz05pAQ== ») : visibles sans
+  // compte, cohérent avec canauxPublicsMt() côté server.js (même définition, reprise ici pour que la même règle
+  // protège aussi la diffusion WebSocket live, pas seulement les routes REST — voir vueTrame ci-dessous, I1).
+  const canauxPublics = new Set((config.canaux || []).filter((c) => !c.cle || c.cle === 'AQ==' || c.cle === '1PG7OiApB1nwvP+rz05pAQ==').map((c) => c.nom));
 
   function estSurveille(n) {
     if (!n) return false;
@@ -114,7 +118,10 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
     const maintenant = Date.now();
 
     if (evt.genre === 'statut') {
-      if (evt.num == null) return null;
+      // correction (sécurité I5) : evt.etat vaut maintenant null pour tout sujet /2/stat/* qui n'annonce pas
+      // littéralement « online » ou « offline » (voir decodeur.js) — on ignore ces cas plutôt que de créer quand
+      // même un nœud « passerelle » permanent pour n'importe quel identifiant forgé dans le sujet MQTT.
+      if (evt.num == null || !evt.etat) return null;
       stockage.assurerNoeud(evt.num, maintenant);
       q.etatPasserelle.run(evt.etat, maintenant, evt.num);
       return { genre: 'statut', num: evt.num, etat: evt.etat };
@@ -273,20 +280,33 @@ function creerReseau(stockage, config, presetActuel = () => config.reseauPreset 
   /** Vue d'un nœud (publique ou admin) */
   /** Trame vue par le public : coordonnées arrondies comme sur la carte (sauf relais et passerelles) */
   function vueTrame(t, admin) {
+    if (admin || !t) return t;
     const dec = config.precisionPublique;
-    if (admin || dec < 0 || !t || (t.port !== 'position' && t.port !== 'mapreport')) return t;
-    if (estSurveille(q.noeud.get(t.de))) return t;
-    const r = { ...t };
-    if (typeof r.resume === 'string') {
-      r.resume = r.resume.replace(/^(-?\d+\.\d+), (-?\d+\.\d+)/, (_, a, b) => `${arrondir(+a, dec).toFixed(dec)}, ${arrondir(+b, dec).toFixed(dec)}`);
+    let r = t;
+    if (dec >= 0 && (t.port === 'position' || t.port === 'mapreport') && !estSurveille(q.noeud.get(t.de))) {
+      r = { ...r };
+      if (typeof r.resume === 'string') {
+        r.resume = r.resume.replace(/^(-?\d+\.\d+), (-?\d+\.\d+)/, (_, a, b) => `${arrondir(+a, dec).toFixed(dec)}, ${arrondir(+b, dec).toFixed(dec)}`);
+      }
+      if (r.contenu) {
+        const brut = typeof r.contenu === 'string';
+        let c;
+        try { c = brut ? JSON.parse(r.contenu) : { ...r.contenu }; } catch { return { ...r, contenu: null }; }
+        for (const k of ['latitudeI', 'longitudeI']) if (c[k] != null) c[k] = Math.round(arrondir(c[k] / 1e7, dec) * 1e7);
+        for (const k of ['latitude', 'longitude', 'lat', 'lon']) if (typeof c[k] === 'number') c[k] = arrondir(c[k], dec);
+        r.contenu = brut ? JSON.stringify(c) : c;
+      }
     }
-    if (r.contenu) {
-      const brut = typeof r.contenu === 'string';
-      let c;
-      try { c = brut ? JSON.parse(r.contenu) : { ...r.contenu }; } catch { return { ...r, contenu: null }; }
-      for (const k of ['latitudeI', 'longitudeI']) if (c[k] != null) c[k] = Math.round(arrondir(c[k] / 1e7, dec) * 1e7);
-      for (const k of ['latitude', 'longitude', 'lat', 'lon']) if (typeof c[k] === 'number') c[k] = arrondir(c[k], dec);
-      r.contenu = brut ? JSON.stringify(c) : c;
+    // correction (sécurité I1) : ce qui précède ne fait qu'arrondir une position publique (réglage
+    // precisionPublique) — ça ne protège en rien un paquet qui n'a simplement rien à faire devant un visiteur
+    // sans compte. Un waypoint (position exacte + nom + description en texte libre) ou n'importe quel paquet posé
+    // sur un canal dont la clé n'est pas la clé par défaut ne doit montrer ni résumé ni contenu structuré, quel
+    // que soit le réglage de précision ci-dessus : un nom de canal privé ou un point posé par une équipe
+    // d'intervention sur son propre canal chiffré n'ont pas vocation à être lisibles sans compte.
+    if (t.port === 'waypoint' || !canauxPublics.has(t.canal)) {
+      if (r === t) r = { ...r };
+      if (typeof r.resume === 'string') r.resume = '(canal non public)';
+      r.contenu = null;
     }
     return r;
   }

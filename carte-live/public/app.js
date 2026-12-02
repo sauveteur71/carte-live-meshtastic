@@ -5164,7 +5164,9 @@ function choisirPointRelier(latlng) {
   if (!etat.relierA) {
     etat.relierA = p;
     if (etat.repereRelier) etat.repereRelier.remove();
-    etat.repereRelier = L.circleMarker([p.lat, p.lon], { radius: 8, color: '#2dd4bf', weight: 3, fillOpacity: 0.3, pane: 'traces' }).bindTooltip('Départ : ' + p.nom, { permanent: true, direction: 'top', className: 'info' }).addTo(carte);
+    // correction (sécurité, XSS stocké) : p.nom vient du nom long d'un nœud (NodeInfo), que n'importe qui sur le
+    // réseau LoRa/MQTT peut forger ; bindTooltip l'injecte en HTML si on ne l'échappe pas ici.
+    etat.repereRelier = L.circleMarker([p.lat, p.lon], { radius: 8, color: '#2dd4bf', weight: 3, fillOpacity: 0.3, pane: 'traces' }).bindTooltip('Départ : ' + esc(p.nom), { permanent: true, direction: 'top', className: 'info' }).addTo(carte);
     basculerMode('relier');
     return;
   }
@@ -7524,7 +7526,12 @@ async function installation() {
     const a = info.actuel;
     await optionsDepartements(f.departement, a.departement);
     f.titre.value = a.titre || '';
-    f.mqttUrl.value = a.mqtt.url || '';
+    // correction (sécurité I7, en miroir du masquage côté serveur) : l'URL actuelle (potentiellement
+    // mqtt://utilisateur:motdepasse@hôte) n'est plus mise dans la valeur du champ, seulement en indication —
+    // laisser le champ vide revient déjà à « garder l'URL actuelle » (voir plus bas, suppression de
+    // reglages.mqtt.url si le champ est vide), exactement comme le mot de passe juste en dessous.
+    f.mqttUrl.value = '';
+    f.mqttUrl.placeholder = a.mqtt.url ? `${a.mqtt.url} (laisser vide pour garder)` : 'mqtt://hôte:1883';
     f.mqttRacine.value = a.mqtt.racine || 'msh/EU_868';
     f.mqttUtilisateur.value = a.mqtt.utilisateur || '';
     if (a.mqtt.motDePasseDefini) f.mqttMotDePasse.placeholder = '•••••• (inchangé)';
