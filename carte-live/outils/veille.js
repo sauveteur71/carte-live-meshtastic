@@ -5,7 +5,9 @@
 //  2. écart entre nos protobufs Meshtastic et ceux du dépôt officiel (champs, ports et types ajoutés ou retirés) ;
 //     avec --protos <dossier>, la version officielle y est aussi copiée (pour relancer les tests de décodage dessus) ;
 //  3. failles connues et mises à jour des dépendances npm ;
-//  4. projets voisins actifs sur GitHub (cartes Meshtastic / MeshCore) ;
+//  4. projets voisins actifs sur GitHub (recherche large : cartes, clients, consoles, outils
+//     d'administration, journaux d'alarme… autour de Meshtastic / MeshCore / LoRa mesh), plus le
+//     suivi des nouvelles versions des projets nommément repérés (NOMMES ci-dessous) ;
 //  5. tickets et propositions ouverts sur nos dépôts.
 // GITHUB_TOKEN (facultatif) évite la limite de 60 requêtes par heure de l'API GitHub.
 const fs = require('fs');
@@ -30,7 +32,24 @@ const SUIVIS = [
   ['eclipse-mosquitto/mosquitto', 'Mosquitto (MQTT)'],
 ];
 const NOS_DEPOTS = ['sauveteur71/carte-live-meshtastic', 'sauveteur71/live-mesh-map-world'];
-const RECHERCHES = ['meshtastic map', 'meshcore map', 'meshtastic mqtt', 'meshcore mqtt'];
+// Recherche large : toute nouvelle fonction côté client/outil/communauté qui pourrait inspirer la carte,
+// pas seulement des cartes concurrentes. Ajouter une requête ici si un nouveau type d'outil apparaît.
+const RECHERCHES = [
+  'meshtastic map', 'meshcore map', 'meshtastic mqtt', 'meshcore mqtt',
+  'meshtastic dashboard', 'meshcore dashboard', 'meshtastic monitor', 'meshcore monitor',
+  'meshtastic client', 'meshcore client', 'meshtastic admin', 'meshtastic companion',
+  'lora mesh map', 'lora mesh network', 'lora mesh emergency', 'off-grid mesh communication',
+  'meshtastic alert', 'meshtastic disaster', 'meshtastic emergency', 'meshcore repeater',
+];
+// Recherche par sujet GitHub (« topic »), qui capte des dépôts que les requêtes texte ci-dessus ratent
+// (description vague, nom de projet sans rapport) — triée par mise à jour la plus récente.
+const SUJETS = ['meshtastic', 'meshcore', 'lora', 'lora-mesh'];
+// Projets voisins repérés nommément (veille manuelle, réseaux sociaux, Reddit…) : on suit leurs
+// nouvelles versions comme pour SUIVIS, pour ne pas les perdre de vue même s'ils sortent du radar
+// des recherches ci-dessus. À compléter au fil des découvertes.
+const NOMMES = [
+  ['malinchevart/Vigito', 'Vigito (client de bureau Meshtastic/MeshCore, par Malinchev ART)'],
+];
 
 async function gh(url) {
   const r = await fetch(url.startsWith('http') ? url : 'https://api.github.com/' + url, {
@@ -147,18 +166,59 @@ function dependances() {
 async function voisins() {
   ecrire('## 4. Projets voisins actifs', '');
   const vus = new Map();
+  const ilYA30J = new Date(Date.now() - 30 * 86400000);
+  const ajouter = (d) => { if (!NOS_DEPOTS.includes(d.full_name) && !vus.has(d.full_name)) vus.set(d.full_name, d); };
+
+  // a) requêtes texte, limitées à l'activité récente (évite le bruit des dépôts à l'abandon)
   for (const q of RECHERCHES) {
     try {
       const r = await gh(`search/repositories?q=${encodeURIComponent(`${q} pushed:>=${jour(depuis)}`)}&sort=stars&order=desc&per_page=8`);
-      for (const d of r.items || []) if (!NOS_DEPOTS.includes(d.full_name) && !vus.has(d.full_name)) vus.set(d.full_name, d);
+      for (const d of r.items || []) ajouter(d);
     } catch (e) { ecrire(`- Recherche « ${q} » impossible (${e.message})`); }
   }
-  const l = [...vus.values()].sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, 15);
-  const neufs = l.filter((d) => new Date(d.created_at) >= new Date(Date.now() - 30 * 86400000));
-  for (const d of l) ecrire(`- [${d.full_name}](${d.html_url}) ★${d.stargazers_count}${new Date(d.created_at) >= new Date(Date.now() - 30 * 86400000) ? ' · 🆕 créé ' + jour(d.created_at) : ''} : ${court(d.description, 140)}`);
+  // b) par sujet GitHub, triée par mise à jour récente : capte les dépôts à description vague
+  for (const s of SUJETS) {
+    try {
+      const r = await gh(`search/repositories?q=${encodeURIComponent(`topic:${s}`)}&sort=updated&order=desc&per_page=10`);
+      for (const d of r.items || []) if (new Date(d.pushed_at) >= depuis) ajouter(d);
+    } catch (e) { ecrire(`- Recherche par sujet « ${s} » impossible (${e.message})`); }
+  }
+  // c) dépôts tout nouveaux (créés dans la période), même peu actifs : un projet qui démarre peut
+  //    annoncer une fonction intéressante avant d'avoir beaucoup de commits ou d'étoiles
+  for (const q of ['meshtastic', 'meshcore', 'lora mesh']) {
+    try {
+      const r = await gh(`search/repositories?q=${encodeURIComponent(`${q} created:>=${jour(depuis)}`)}&sort=stars&order=desc&per_page=8`);
+      for (const d of r.items || []) ajouter(d);
+    } catch (e) { ecrire(`- Recherche des nouveaux dépôts « ${q} » impossible (${e.message})`); }
+  }
+
+  const l = [...vus.values()].sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, 25);
+  const neufs = l.filter((d) => new Date(d.created_at) >= ilYA30J);
+  for (const d of l) ecrire(`- [${d.full_name}](${d.html_url}) ★${d.stargazers_count}${new Date(d.created_at) >= ilYA30J ? ' · 🆕 créé ' + jour(d.created_at) : ''} : ${court(d.description, 140)}`);
   if (!l.length) ecrire('Aucun.');
   if (neufs.length) alertes.push(`${neufs.length} projet(s) voisin(s) créé(s) ce mois-ci à regarder`);
   ecrire('');
+
+  // d) suivi nommé : projets déjà repérés manuellement, pour ne pas les perdre même s'ils sortent
+  //    des recherches ci-dessus (nom sans rapport, dépôt peu actif par ailleurs…)
+  if (NOMMES.length) {
+    ecrire('### Projets voisins suivis nommément', '');
+    let rien = true;
+    for (const [depot, nom] of NOMMES) {
+      try {
+        const l2 = (await gh(`repos/${depot}/releases?per_page=5`)).filter((r) => new Date(r.published_at) >= depuis);
+        if (!l2.length) { ecrire(`- **${nom}** : rien de nouveau depuis ${JOURS} jours.`); continue; }
+        rien = false;
+        for (const r of l2) {
+          ecrire(`- **${nom}** : [${r.name || r.tag_name}](${r.html_url}) (${jour(r.published_at)})${r.prerelease ? ' · pré-version' : ''}`);
+          const notes = court(r.body, 500);
+          if (notes) ecrire('  > ' + notes.split('\n').slice(0, 6).join('\n  > '));
+        }
+        alertes.push(`${nom} a publié une nouvelle version : voir si une fonction est à reprendre`);
+      } catch (e) { ecrire(`- **${nom}** : lecture impossible (${e.message})`); }
+    }
+    ecrire('');
+  }
 }
 
 // ---- 5. Nos tickets ----
