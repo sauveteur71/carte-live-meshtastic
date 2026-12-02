@@ -51,6 +51,10 @@ function creerAgents(config, { surArrivee, surDirect } = {}) {
       if (reste.length) s.unshift(reste);
       let b;
       try { b = JSON.parse(tampon.subarray(0, i).toString('utf8')); } catch { s.end('ERREUR message illisible\n'); return; }
+      // correction (sécurité) : une ligne JSON valide mais pas un objet (« null », un nombre, une chaîne…) faisait
+      // planter tout le process sur `b.code` — ce port n'est pas authentifié avant cette ligne, donc n'importe qui
+      // pouvait arrêter la carte à volonté avec un simple `printf 'null\n' | nc …`.
+      if (!b || typeof b !== 'object') { s.end('ERREUR message illisible\n'); return; }
       const attendu = Buffer.from(code.replace(/-/g, '').toUpperCase()), recu = Buffer.from(String(b.code || '').replace(/[-\s]/g, '').toUpperCase());
       // Même protection que la connexion : 3 codes faux en 15 min → adresse refusée 15 min
       const t = Date.now(), ech = (echecsAgents.get(ip) || []).filter((x) => t - x < 15 * 60000);

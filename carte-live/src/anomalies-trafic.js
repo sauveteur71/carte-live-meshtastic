@@ -155,11 +155,21 @@ function creerAnomaliesTrafic({ stockage, config, diffuser = () => {}, journal =
   }
 
   const idNoeud = (num) => '!' + (num >>> 0).toString(16).padStart(8, '0');
-  // correction (I2) : COUNT(*) ne compte qu'une ligne par paquet unique (de, id_paquet), à cause du UNIQUE de la
-  // table et de l'incrément de nb_receptions sur les réceptions suivantes (voir base.js) — un paquet rediffusé en
-  // boucle par un nœud mal réglé n'aurait donc jamais fait monter le compteur, alors que c'est justement l'un des
-  // cas annoncés en tête de fichier. SUM(nb_receptions) reflète le vrai volume entendu sur les ondes.
-  const requeteCompte = db.prepare('SELECT de AS num, SUM(nb_receptions) AS n FROM paquets WHERE heure >= ? GROUP BY de');
+  // Nombre de paquets DISTINCTS par nœud sur la fenêtre (COUNT(*), pas SUM(nb_receptions)) : une première version
+  // de cette correction sommait nb_receptions pour tenter de capter un paquet rediffusé en boucle sans jamais
+  // changer d'identifiant (voir plus bas), mais une relecture complète a montré que ça aggravait les choses à
+  // deux titres - nb_receptions compte une réception par passerelle MQTT qui l'entend (voir base.js) : un nœud
+  // entendu par 10 passerelles au lieu d'une voit son débit mesuré x10 sans que rien n'ait changé sur les ondes,
+  // ce qui peut déclencher une vague de fausses alarmes le jour où une passerelle supplémentaire est mise en
+  // service pendant une opération - et ça ne corrigeait même pas le cas visé : « heure », sur la table paquets,
+  // est l'heure de la PREMIÈRE réception (jamais mise à jour par l'upsert qui incrémente nb_receptions), donc un
+  // paquet revu en boucle depuis plus d'une minute sort simplement du filtre « heure >= ? » et redevient invisible
+  // ici, qu'on somme ou qu'on compte. Détecter spécifiquement ce cas demanderait de suivre un total cumulé par
+  // nœud (indépendant de la fenêtre glissante) pour en observer la dérivée - pas fait ici, volontairement : ça
+  // ajoute de la complexité pour un cas marginal, alors que COUNT(*) couvre déjà, correctement et sans effet de
+  // bord, le cas principal visé par ce module (un nœud qui se met à émettre beaucoup plus de paquets, de contenu
+  // normal ou non, qu'à son habitude).
+  const requeteCompte = db.prepare('SELECT de AS num, COUNT(*) AS n FROM paquets WHERE heure >= ? GROUP BY de');
   const requeteNom = db.prepare('SELECT nom_long, nom_court FROM noeuds WHERE num = ?');
   const nomNoeud = (num) => { const n = requeteNom.get(num); return (n && (n.nom_long || n.nom_court)) || idNoeud(num); };
 

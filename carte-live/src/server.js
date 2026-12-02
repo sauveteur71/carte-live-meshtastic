@@ -99,7 +99,11 @@ const comptes = creerComptes(stockage.db, config);
 function lireCookie(req, nom) {
   const c = req.headers.cookie || '';
   const m = c.split(';').map((x) => x.trim()).find((x) => x.startsWith(nom + '='));
-  return m ? decodeURIComponent(m.slice(nom.length + 1)) : null;
+  if (!m) return null;
+  // correction (sécurité) : decodeURIComponent lève une exception sur une séquence % malformée (ex. « %» seul) ;
+  // sans ce filet, un simple cookie forgé sur le handshake WebSocket faisait sortir le process avec une
+  // UncaughtException et Docker relançait en boucle — un déni de service déclenchable par une seule requête anonyme.
+  try { return decodeURIComponent(m.slice(nom.length + 1)); } catch { return null; }
 }
 // Cookie de session : nouveau nom « carte_live_session » depuis le renommage du projet (ex-« Gaulix »).
 // Un visiteur déjà connecté avant la mise à jour garde un cookie « gaulix_session » valable jusqu'à 30 jours
@@ -1839,10 +1843,15 @@ function preparerTrame(p, membre) {
   };
 }
 // Parcours d'un message : toutes ses réceptions (passerelles MQTT et module radio), pour tracer le chemin
+// correction (sécurité, revue Fable n°2 — B3) : un visiteur en démonstration (X-Demo, jamais de compte) est
+// « membre » aux yeux de estMembre/estAdmin/estGestion, mais ne doit voir que les canaux publics — jamais un
+// message privé ni un message direct. /api/messages applique déjà ce filtre à la liste ; il manquait ici, sur
+// l'accès direct par rowid (et les rowid sont séquentiels : tout message conservé était énumérable).
+const demoVoitCetteTrame = (req, p) => !req.demoLecture || (p.vers === BROADCAST && canauxPublicsMt().includes(p.canal));
 app.get('/api/messages/:rowid/parcours', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
   const p = stockage.db.prepare(`SELECT p.rowid, p.*, ${COLONNES_RECEPTIONS} FROM paquets p WHERE p.rowid = ?`).get(Number(req.params.rowid) || 0);
-  if (!p) return res.status(404).json({ erreur: 'Message introuvable' });
+  if (!p || !demoVoitCetteTrame(req, p)) return res.status(404).json({ erreur: 'Message introuvable' });
   res.json(preparerTrame(p, true));
 });
 app.get('/api/noeuds/:num/trames', (req, res) => {
@@ -1857,11 +1866,13 @@ app.get('/api/noeuds/:num/trames', (req, res) => {
   const lignes = stockage.db.prepare(`SELECT p.*, ${COLONNES_RECEPTIONS} FROM paquets p WHERE ${where} ORDER BY p.heure DESC LIMIT @lim OFFSET @off`).all(params);
   const parPort = stockage.db.prepare(`SELECT p.port, COUNT(*) AS nb FROM paquets p WHERE ${FILTRES_TRAMES[filtre]} GROUP BY p.port ORDER BY nb DESC`).all(params);
   const membre = estMembre(req);
-  res.json({ total, page, pages: Math.max(1, Math.ceil(total / taille)), filtre, parPort, trames: lignes.map((p) => preparerTrame(p, membre)) });
+  // correction (sécurité, revue Fable n°2 — B3) : même fuite que /api/trames/:rowid, pour la liste d'un nœud
+  const visibles = req.demoLecture ? lignes.filter((p) => demoVoitCetteTrame(req, p)) : lignes;
+  res.json({ total, page, pages: Math.max(1, Math.ceil(total / taille)), filtre, parPort, trames: visibles.map((p) => preparerTrame(p, membre)) });
 });
 app.get('/api/trames/:rowid', (req, res) => {
   const p = stockage.db.prepare(`SELECT p.*, ${COLONNES_RECEPTIONS} FROM paquets p WHERE p.rowid = ?`).get(Number(req.params.rowid));
-  if (!p) return res.status(404).json({ erreur: 'Trame inconnue (plus de ' + config.retentionJours + ' jours ?)' });
+  if (!p || !demoVoitCetteTrame(req, p)) return res.status(404).json({ erreur: 'Trame inconnue (plus de ' + config.retentionJours + ' jours ?)' });
   res.json(preparerTrame(p, estMembre(req)));
 });
 app.get('/api/signal', (req, res) => {
@@ -2185,8 +2196,11 @@ app.get('/api/mc/topologie', (req, res) => {
 app.get('/api/paquets', (req, res) => {
   const admin = estMembre(req);
   const n = Math.min(Number(req.query.limite) || 200, 1000);
+  // correction (sécurité, revue Fable n°2 — B3) : même fuite que /api/trames/:rowid, pour le flux global
+  const lignes = stockage.q.paquetsRecents.all(n);
+  const visibles = req.demoLecture ? lignes.filter((p) => demoVoitCetteTrame(req, p)) : lignes;
   res.json(
-    stockage.q.paquetsRecents.all(n).map((p) => reseau.vueTrame({
+    visibles.map((p) => reseau.vueTrame({
       ...p,
       receptions: JSON.parse(p.receptions || '[]'),
       texte: admin ? p.texte : undefined,
@@ -5578,6 +5592,12 @@ serveur.listen(config.port, () => journal(`Carte live Meshtastic à l'écoute su
 
 // Filet de sécurité : une promesse rejetée sans traitement ne doit jamais arrêter la carte (elle redémarrait en boucle)
 process.on('unhandledRejection', (e) => { console.error(new Date().toISOString(), '[Erreur non traitée]', e && e.stack ? e.stack : e); });
+// correction (sécurité, revue Fable n°2) : même filet pour une exception synchrone qui remonterait hors d'un
+// gestionnaire d'événement (ex. 'upgrade', 'connection' d'une WebSocket) sans jamais passer par Express — sans ce
+// filet, une seule requête malformée faisait sortir tout le process (DoS trivial, répétable à volonté). On ne
+// corrige pas pour autant l'appel fautif lui-même quand on le trouve (voir lireCookie, agents.js) : ce filet est la
+// dernière ligne de défense, pas un remplacement du traitement des cas attendus.
+process.on('uncaughtException', (e) => { console.error(new Date().toISOString(), '[Exception non interceptée]', e && e.stack ? e.stack : e); });
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     journal('Arrêt…');
