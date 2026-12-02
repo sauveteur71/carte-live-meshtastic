@@ -553,7 +553,11 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
   }
   function csvMc() {
     const eq = new Map(q.equipes.all().map((e) => [e.id, e.nom]));
-    const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // correction (sécurité mineure) : celluleCsv() (secteurs.js) protège déjà contre l'injection de formule
+    // (apostrophe devant =, +, -, @, tabulation) — sinon un texte saisi par un intervenant peut s'exécuter
+    // comme formule à l'ouverture dans Excel/LibreOffice. On la réutilise ici au lieu d'un guillemetage nu.
+    const { celluleCsv } = require('./secteurs');
+    const c = (v) => { const r = celluleCsv(v); return /^"/.test(r) ? r : `"${r}"`; };
     return ['Date;Heure;Auteur;Équipe;Type;Origine;Texte'].concat(q.touteMainCourante.all().map((x) => {
       const t = new Date(x.heure);
       return [t.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }), t.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' }), x.auteur, eq.get(x.equipe) || '', x.type, x.origine || '', x.texte].map(c).join(';');

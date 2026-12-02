@@ -500,7 +500,9 @@ function creerGroupe(g, ctx) {
   }
   function csvMc() {
     const eq = new Map(g.equipes.map((e) => [e.id, e.nom]));
-    const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // correction (sécurité mineure) : injection de formule CSV (voir secours.js, même correction)
+    const { celluleCsv } = require('./secteurs');
+    const c = (v) => { const r = celluleCsv(v); return /^"/.test(r) ? r : `"${r}"`; };
     return '﻿' + ['Date;Heure;Auteur;Équipe;Type;Texte;Complète'].concat(g.mainCourante.map((x) => {
       const t = new Date(x.heure);
       return [t.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }), t.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' }), x.auteur, eq.get(x.equipe) || '', x.type, x.texte, x.complete || ''].map(c).join(';');
