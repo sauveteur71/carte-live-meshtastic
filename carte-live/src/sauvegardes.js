@@ -105,11 +105,18 @@ function creerSauvegardes(dossier, db, journal) {
     if (rates.length) journal(`[Sauvegarde] non restauré${rates.length > 1 ? 's' : ''} : ${rates.join(', ')}`);
     let c = 0;
     if (Array.isArray(s.comptes) && s.comptes.length) {
+      const valides = s.comptes.filter((x) => x && x.identifiant && x.hash);
+      // correction (sécurité mineure) : avant, rien ne garantissait qu'il reste un administrateur actif après une
+      // restauration — une sauvegarde corrompue, tronquée ou mal formée (même déposée par un administrateur de
+      // bonne foi) pouvait remplacer la table des comptes par une liste sans aucun administrateur actif, verrouillant
+      // la carte pour tout le monde (le redémarrage qui suit coupe la session en cours). On refuse plutôt la
+      // restauration des comptes, en gardant ceux déjà en place, que de risquer ce verrouillage.
+      if (!valides.some((x) => x.role === 'admin' && x.statut === 'actif')) throw new Error('Sauvegarde refusée : elle ne contient aucun compte administrateur actif, les comptes actuels sont conservés');
       const cols = ['id', 'identifiant', 'indicatif', 'email', 'hash', 'role', 'statut', 'cree', 'derniere', 'version', 'noeuds', 'totp', 'totp_dernier'];
       const ins = db.prepare(`INSERT INTO comptes (${cols.join(', ')}) VALUES (${cols.map((x) => '@' + x).join(', ')})`);
       db.transaction(() => {
         db.prepare('DELETE FROM comptes').run();
-        for (const x of s.comptes) { if (x && x.identifiant && x.hash) { ins.run(Object.fromEntries(cols.map((k) => [k, x[k] ?? null]))); c++; } }
+        for (const x of valides) { ins.run(Object.fromEntries(cols.map((k) => [k, x[k] ?? null]))); c++; }
       })();
     }
     journal(`[Sauvegarde] restauration du ${s.date} : ${n} fichiers, ${c} comptes ; redémarrage`);
