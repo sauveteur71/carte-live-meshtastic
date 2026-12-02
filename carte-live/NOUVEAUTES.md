@@ -4,6 +4,17 @@ Le texte de la section de chaque version est repris tel quel dans la note de la 
 
 ## En préparation
 
+## 2.56.1
+
+### 🛠️ Corrections (audit sécurité)
+- **Nœuds Secours/ADRASEC** : un responsable d'espace ne peut plus s'attribuer le nœud d'un autre espace sans passer par l'administrateur (seul l'administrateur garde cette liberté).
+- **Connexion aux espaces Secours** : ajout d'un verrou par compte (en plus de celui par adresse IP) pour empêcher de deviner un mot de passe en répartissant les essais sur plusieurs adresses.
+- **Changement d'e-mail du compte** : le mot de passe actuel est désormais redemandé, comme pour le changement de mot de passe.
+- **Exports CSV Secours/ADRASEC** (main courante) : les cellules ne peuvent plus déclencher de formule à l'ouverture dans un tableur.
+- **État public (`/api/etat`)** : l'adresse interne du module radio/MeshMonitor n'est plus visible d'un visiteur anonyme.
+- **Restauration d'une sauvegarde** : refusée si elle ne contient aucun compte administrateur actif, pour éviter de verrouiller la carte.
+- Divers : arrêt et redémarrage du service plus robustes, requêtes réseau optimisées, petites corrections de robustesse interne.
+
 ## 2.56.0
 
 ### 🛤️ Itinéraires radio : suivre dans la durée une chaîne de relais déclarée
