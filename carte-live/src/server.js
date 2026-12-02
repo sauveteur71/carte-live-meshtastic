@@ -159,6 +159,14 @@ function ipPrivee(req) {
   const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   return ip === '127.0.0.1' || ip === '::1';
 }
+// correction (sécurité mineure) : l'en-tête Host vient du client et n'est pas garanti fiable (reverse proxy mal
+// réglé, ou requête forgée directement vers le serveur) ; req.hostname (dérivé par Express selon trust proxy) est
+// plus sûr que de recopier req.get('host') tel quel dans une page ou un flux généré. On ne garde l'en-tête que
+// s'il ressemble à un nom d'hôte valide, pour ne pas perdre un port non standard légitime.
+function hoteSur(req) {
+  const h = String(req.get('host') || '');
+  return /^[a-z0-9.-]+(:\d+)?$/i.test(h) ? h : req.hostname;
+}
 
 const tentatives = new Map();
 // Seules les tentatives ENREGISTREES comptent. Une connexion reussie n'en enregistre pas : plusieurs
@@ -403,7 +411,7 @@ app.put('/api/noeuds/:num/installation', (req, res) => {
   if (!peutGerer(req, req.params.num)) return refuserSecteur(res);
   try {
     const c = utilisateur(req);
-    const r = installations.ecrire(Number(req.params.num) >>> 0, req.body || {}, c ? c.indicatif || c.identifiant : null);
+    const r = installations.ecrire(Number(req.params.num) >>> 0, req.body || {}, nomCompte(c));
     // Le classement des sites tient compte des vraies antennes du réseau : recalcul différé (plusieurs fiches de suite)
     clearTimeout(minuterieReclassement); minuterieReclassement = setTimeout(() => relief.calculerClassement(), 60000);
     res.json({ ok: true, installation: r });
@@ -419,7 +427,7 @@ app.post('/api/noeuds/:num/autorisation', (req, res) => {
   if (v && !installations.AUTORISATIONS.includes(v)) return res.status(400).json({ erreur: 'Autorisation inconnue' });
   try {
     const c = utilisateur(req);
-    installations.completer(Number(req.params.num) >>> 0, { autorisation: v }, c ? c.indicatif || c.identifiant : null);
+    installations.completer(Number(req.params.num) >>> 0, { autorisation: v }, nomCompte(c));
     res.json({ ok: true, autorisation: v || null }); // jamais la fiche entière : propriétaire et contact sont privés
   } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
@@ -1477,7 +1485,7 @@ app.post('/api/noeuds/:num/a-faire', (req, res) => {
   if (!peutGerer(req, req.params.num)) return refuserSecteur(res);
   try {
     const c = utilisateur(req);
-    installations.completer(Number(req.params.num) >>> 0, { aFaire: String((req.body || {}).texte || '').slice(0, 500) }, c.indicatif || c.identifiant);
+    installations.completer(Number(req.params.num) >>> 0, { aFaire: String((req.body || {}).texte || '').slice(0, 500) }, nomCompte(c));
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
@@ -1614,7 +1622,7 @@ app.get('/api/admin-noeuds/modeles', (req, res) => {
 app.post('/api/admin-noeuds/modeles', (req, res) => {
   if (!estAdmin(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
   const u = utilisateur(req);
-  try { res.json(obtenirModeles().enregistrer(req.body || {}, u.indicatif || u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json(obtenirModeles().enregistrer(req.body || {}, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.delete('/api/admin-noeuds/modeles/:id', (req, res) => {
   if (!estAdmin(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
@@ -2232,7 +2240,14 @@ app.get('/api/paquets', (req, res) => {
 });
 
 app.get('/api/etat', (req, res) => {
-  res.json({ stats: reseau.statistiques(), alertes: estMembre(req) ? dernieresAlertes : alertesPubliques(dernieresAlertes), meshmonitor: sourceMM ? sourceMM.etat() : null, radio: sourceRadio ? sourceRadio.etat() : null, ecoutes: resumeEcoutes() });
+  const membre = estMembre(req);
+  // correction (sécurité mineure) : radio.etat().hote est l'adresse/le chemin interne du module (IP locale, port
+  // série…) — avant, cette route sans authentification le renvoyait tel quel à n'importe quel visiteur anonyme
+  // d'Internet. L'interface publique ne teste que sa présence (pour distinguer « déconnecté à la demande » de
+  // « aucun module choisi »), jamais sa valeur : on la remplace donc par un simple booléen pour un visiteur non
+  // connecté, sans rien changer pour un membre (qui voit déjà cette adresse dans les réglages).
+  const masquer = (e) => (e && !membre && 'hote' in e ? { ...e, hote: !!e.hote } : e);
+  res.json({ stats: reseau.statistiques(), alertes: membre ? dernieresAlertes : alertesPubliques(dernieresAlertes), meshmonitor: masquer(sourceMM ? sourceMM.etat() : null), radio: masquer(sourceRadio ? sourceRadio.etat() : null), ecoutes: resumeEcoutes() });
 });
 
 // Statistiques publiques minimales (compteurs agrégés seulement, aucune donnée nominative), pensées pour être
@@ -2506,6 +2521,9 @@ app.post('/api/mot-de-passe/reinitialiser', (req, res) => {
 app.post('/api/compte/email', (req, res) => {
   const u = utilisateur(req);
   if (!u) return res.status(401).json({ erreur: 'Connexion requise' });
+  // correction (sécurité mineure) : l'e-mail sert à récupérer un mot de passe oublié, donc on redemande le mot
+  // de passe actuel avant de le changer, comme pour /api/compte/mot-de-passe ci-dessous.
+  if (!comptes.verifierMotDePasse(u.id, (req.body || {}).motDePasse)) return res.status(403).json({ erreur: 'Mot de passe incorrect' });
   try { comptes.changerEmail(u.id, (req.body || {}).email); res.json({ ok: true }); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 
@@ -2817,7 +2835,7 @@ function enregistrerReglagesEtRedemarrer(r, qui) {
   // Écriture sûre (voir fichiers.js) : l'ancienne version est gardée en reglages.json.bak
   ecrireSur(config.fichierReglages, JSON.stringify(r, null, 1), { mode: 0o600 });
   journal(`Réglages enregistrés par ${qui}, redémarrage du service…`);
-  setTimeout(() => process.exit(0), 1200); // Docker relance le conteneur (restart: unless-stopped)
+  setTimeout(() => { arreterProprement(); process.exit(0); }, 1200); // Docker relance le conteneur (restart: unless-stopped)
 }
 
 // Code d'installation automatique : sans ADMIN_MOT_DE_PASSE, la première installation depuis un autre réseau
@@ -3927,7 +3945,7 @@ app.post('/api/autres-presets/inviter', (req, res) => {
 const adhesion = require('./adhesion').creerAdhesion({ config, db: stockage.db, reseauMc: typeof reseauMc !== 'undefined' ? reseauMc : null, presetDuReseau, journal: (...a) => journal('[Rejoindre]', ...a) });
 app.get('/rejoindre', envoyerPage('rejoindre.html'));
 app.get('/api/rejoindre', async (req, res) => {
-  const adresse = `${req.protocol}://${req.get('host')}/rejoindre`;
+  const adresse = `${req.protocol}://${hoteSur(req)}/rejoindre`;
   const p = await adhesion.publique(adresse);
   if (!p) return res.status(404).json({ erreur: 'Page non publiée par l’administrateur' });
   res.set('Cache-Control', 'max-age=60').json(p);
@@ -3984,7 +4002,7 @@ app.post('/api/flux/reglages', (req, res) => {
 });
 app.get(['/flux.atom', '/api/public/flux.atom'], (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  const adresse = `${req.protocol}://${req.get('host')}`;
+  const adresse = `${req.protocol}://${hoteSur(req)}`;
   const xml = flux.generer(adresse);
   if (xml == null) return res.status(404).set('Cache-Control', 'no-store').type('text/plain').send('Flux non publié par l’administrateur');
   res.set('Cache-Control', 'public, max-age=60').type('application/atom+xml; charset=utf-8').send(xml);
@@ -4546,13 +4564,26 @@ app.get('/api/secours/:code/acces', (req, res) => {
 app.post('/api/secours/:code/connexion', (req, res) => {
   const e = secours.espace(req.params.code);
   if (!e) return res.status(404).json({ erreur: 'Aucun espace à cette adresse' });
-  if (limiter('secours:' + req.ip, false)) return res.status(429).json({ erreur: 'Trop de tentatives, réessayez dans 15 minutes' });
   const b = req.body || {};
+  // correction (sécurité mineure) : jusqu'ici, la connexion à un espace Secours n'avait qu'une limite par adresse
+  // IP (ci-dessous) — contrairement à /api/connexion (carte principale), aucun verrou par COMPTE (blocages.js).
+  // Un tiers pouvait donc deviner le mot de passe d'un responsable en répartissant ses essais sur plusieurs
+  // adresses. Même mécanisme que /api/connexion ; clé composée (code d'espace + identifiant) pour qu'un même nom
+  // de compte dans deux espaces différents ne partage pas son compteur d'échecs.
+  const cleCompte = `secours:${e.code}:${b.identifiant}`;
+  const bl = blocages.bloque(req.ip, cleCompte);
+  if (bl) return res.status(429).json({ erreur: `Trop d’échecs de connexion : ${bl.type === 'ip' ? 'cette adresse est bloquée' : 'ce compte est suspendu'} jusqu’à ${heureBlocage(bl.jusqua)}.`, bloqueJusqua: bl.jusqua });
+  if (limiter('secours:' + req.ip, false)) return res.status(429).json({ erreur: 'Trop de tentatives, réessayez dans 15 minutes' });
   try {
     const compte = e.comptes.connecter(b.identifiant, b.motDePasse, b.code);
+    blocages.reussite(req.ip, cleCompte);
     res.setHeader('Set-Cookie', cookieSecours(req, secours.jeton(e, compte), e.comptes.DUREE_SESSION / 1000));
     res.json({ ok: true });
-  } catch (err) { limiter('secours:' + req.ip); res.status(401).json({ erreur: err.message }); }
+  } catch (err) {
+    limiter('secours:' + req.ip);
+    if (/incorrect/i.test(err.message)) blocages.echec(req.ip, cleCompte);
+    res.status(401).json({ erreur: err.message });
+  }
 });
 app.post('/api/secours/:code/deconnexion', (req, res) => { res.setHeader('Set-Cookie', cookieSecours(req, '', 0)); res.json({ ok: true }); });
 // État complet de l'espace ; ?rev= : la page l'appelle toutes les quelques secondes et ne reçoit le détail que s'il a
@@ -5027,7 +5058,7 @@ app.post('/api/restauration-complete', (req, res) => {
       fs.unlinkSync(f);
       journal(`[Restauration] sauvegarde complète reçue (${Math.round(taille / 1048576)} Mo, ${r.fichiers} fichiers) par ${estAdmin(req) ? utilisateur(req).identifiant : 'l’installation'} : redémarrage`);
       res.json({ ok: true, fichiers: r.fichiers, redemarrage: true });
-      setTimeout(() => process.exit(0), 1500); // Docker relance le conteneur, qui applique la restauration
+      setTimeout(() => { arreterProprement(); process.exit(0); }, 1500); // Docker relance le conteneur, qui applique la restauration
     } catch (e) { try { fs.unlinkSync(f); } catch { /* déjà */ } res.status(400).json({ erreur: e.message }); }
   });
 });
@@ -5170,8 +5201,8 @@ app.post('/api/feux/envoyer', async (req, res) => {
   if (!u || !estGestion(req)) return res.status(401).json({ erreur: 'Connexion gestionnaire requise' });
   const b = req.body || {};
   try {
-    const r = await alertesOff.envoyerTexte(feux.texteAlerte(String(b.cle || '')), { canaux: Array.isArray(b.canaux) ? b.canaux : [], canalMc: String(b.canalMc || '').slice(0, 32) }, u.indicatif || u.identifiant);
-    alertesOff.noterEnvoi('feu|' + String(b.cle || ''), u.indicatif || u.identifiant, r.envois);
+    const r = await alertesOff.envoyerTexte(feux.texteAlerte(String(b.cle || '')), { canaux: Array.isArray(b.canaux) ? b.canaux : [], canalMc: String(b.canalMc || '').slice(0, 32) }, nomCompte(u));
+    alertesOff.noterEnvoi('feu|' + String(b.cle || ''), nomCompte(u), r.envois);
     diffuser({ genre: 'alertes-officielles' });
     res.json(r);
   } catch (e) { res.status(400).json({ erreur: e.message }); }
@@ -5180,7 +5211,7 @@ app.post('/api/alertes-officielles/envoyer', async (req, res) => {
   const u = utilisateur(req);
   if (!u || !estGestion(req)) return res.status(401).json({ erreur: 'Connexion gestionnaire requise' });
   const b = req.body || {};
-  try { res.json(await alertesOff.envoyerVigilance({ dep: String(b.dep || ''), phenomene: String(b.phenomene || ''), canaux: Array.isArray(b.canaux) ? b.canaux : [], canalMc: String(b.canalMc || '').slice(0, 32) }, u.indicatif || u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json(await alertesOff.envoyerVigilance({ dep: String(b.dep || ''), phenomene: String(b.phenomene || ''), canaux: Array.isArray(b.canaux) ? b.canaux : [], canalMc: String(b.canalMc || '').slice(0, 32) }, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.post('/api/alertes-officielles/reglages', (req, res) => {
   if (!estAdmin(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
@@ -5190,17 +5221,17 @@ app.post('/api/alertes-officielles/reglages', (req, res) => {
 app.post('/api/vigipirate', async (req, res) => {
   const u = utilisateur(req);
   if (!u || !estGestion(req)) return res.status(401).json({ erreur: 'Connexion gestionnaire requise' });
-  try { const r = await alertesOff.vigipirate((req.body || {}).niveau || null, u.indicatif || u.identifiant, !!(req.body || {}).annoncer); res.json(r); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { const r = await alertesOff.vigipirate((req.body || {}).niveau || null, nomCompte(u), !!(req.body || {}).annoncer); res.json(r); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.post('/api/fr-alert', async (req, res) => {
   const u = utilisateur(req);
   if (!u || !estGestion(req)) return res.status(401).json({ erreur: 'Connexion gestionnaire requise' });
-  try { const r = await alertesOff.frAlert(req.body || {}, u.indicatif || u.identifiant); res.json(r); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { const r = await alertesOff.frAlert(req.body || {}, nomCompte(u)); res.json(r); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.post('/api/fr-alert/:id/fin', (req, res) => {
   const u = utilisateur(req);
   if (!u || !estGestion(req)) return res.status(401).json({ erreur: 'Connexion gestionnaire requise' });
-  try { res.json(alertesOff.finFrAlert(String(req.params.id), u.indicatif || u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json(alertesOff.finFrAlert(String(req.params.id), nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.get('/api/signalements', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
@@ -5210,7 +5241,7 @@ app.get('/api/signalements', (req, res) => {
 app.post('/api/alertes-bipper', (req, res) => {
   const u = utilisateur(req);
   if (!u || !estGestion(req)) return res.status(401).json({ erreur: 'Connexion gestionnaire requise' });
-  try { res.json((req.body || {}).fin ? signalements.finAlerte(req.body.fin, u.indicatif || u.identifiant) : signalements.envoyerAlerte(req.body || {}, u.indicatif || u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json((req.body || {}).fin ? signalements.finAlerte(req.body.fin, nomCompte(u)) : signalements.envoyerAlerte(req.body || {}, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 // Carte publique : signalements en cours, sans l'auteur ni l'état des envois
 app.get('/api/signalements/publics', (req, res) => {
@@ -5304,12 +5335,12 @@ ${config.meshcore && config.meshcore.actif ? `<h2>Nœuds MeshCore connus${mcTron
 app.post('/api/signalements', async (req, res) => {
   const u = utilisateur(req);
   if (!u) return res.status(401).json({ erreur: 'Connexion requise' });
-  try { res.json(await signalements.creer(req.body || {}, u.indicatif || u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json(await signalements.creer(req.body || {}, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.post('/api/signalements/:id/terminer', async (req, res) => {
   const u = utilisateur(req);
   if (!u) return res.status(401).json({ erreur: 'Connexion requise' });
-  try { res.json(await signalements.terminer(String(req.params.id), u.indicatif || u.identifiant, { annoncer: (req.body || {}).annoncer !== false })); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json(await signalements.terminer(String(req.params.id), nomCompte(u), { annoncer: (req.body || {}).annoncer !== false })); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.post('/api/signalements/:id/renvoyer', async (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
@@ -5478,7 +5509,7 @@ app.get('/api/releves', (req, res) => {
 app.post('/api/releves', (req, res) => {
   const u = utilisateur(req);
   if (!u) return res.status(401).json({ erreur: 'Connexion requise' });
-  try { res.json(releves.ajouter(req.body || {}, u.indicatif || u.identifiant)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { res.json(releves.ajouter(req.body || {}, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.get('/api/releves/:id/photo', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
@@ -5543,7 +5574,7 @@ app.get('/api/export/relais.gpx', exporter(() => exportsCarte.relaisGpx(), 'appl
 app.get('/api/export/reseau.kml', exporter((req) => exportsCarte.reseauKml({ heures: Math.min(Math.max(Number(req.query.heures) || 24, 1), 168), titre: String(config.carte.titre || 'Carte live') }), 'application/vnd.google-earth.kml+xml'));
 app.get('/api/export/reseau-direct.kml', exporter((req) => {
   // Adresse vue par le navigateur (?origine=, même hôte seulement) : fiable derrière un reverse proxy https mal réglé
-  let base = `${req.protocol}://${req.get('host')}`;
+  let base = `${req.protocol}://${hoteSur(req)}`;
   try {
     const o = new URL(String(req.query.origine || ''));
     const hotes = [req.get('host'), req.get('x-forwarded-host')].filter(Boolean).map((h) => String(h).split(',')[0].trim().toLowerCase());
@@ -5602,7 +5633,7 @@ app.get('/api/sauvegardes/:nom', (req, res) => {
 });
 app.post('/api/sauvegardes/restaurer', (req, res) => {
   if (!estAdmin(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
-  try { const r = sauvegardes.restaurer(req.body); res.json({ ok: true, ...r, redemarrage: true }); setTimeout(() => process.exit(0), 1200); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  try { const r = sauvegardes.restaurer(req.body); res.json({ ok: true, ...r, redemarrage: true }); setTimeout(() => { arreterProprement(); process.exit(0); }, 1200); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.get('/api/historique', (req, res) => {
   const jours = Math.min(Math.max(Number(req.query.jours) || 30, 1), 400);
@@ -5646,13 +5677,17 @@ process.on('unhandledRejection', (e) => { console.error(new Date().toISOString()
 // corrige pas pour autant l'appel fautif lui-même quand on le trouve (voir lireCookie, agents.js) : ce filet est la
 // dernière ligne de défense, pas un remplacement du traitement des cas attendus.
 process.on('uncaughtException', (e) => { console.error(new Date().toISOString(), '[Exception non interceptée]', e && e.stack ? e.stack : e); });
+// correction (sécurité/robustesse mineure) : avant, un seul try englobait les trois arreter() — si le premier
+// levait une exception, les deux suivants (et tout ce qui suit, hors du try : fermeture MQTT, base SQLite)
+// étaient sautés, laissant des écritures différées non vidées ou la base non fermée proprement. Chaque étape a
+// maintenant son propre filet, pour qu'une panne sur l'une n'empêche pas les autres. Utilisée aussi par les
+// routes qui redémarrent le service (réglages, restauration) : avant, elles appelaient process.exit(0) après
+// un simple délai fixe, sans vider ces écritures différées ni fermer la base.
+function arreterProprement() {
+  for (const f of [() => secteursAlerte.arreter(), () => urgence.arreter(), () => anomaliesTrafic.arreter(), () => publicateurMc.fermer(), () => clientMqtt.end(true), () => stockage.db.close()]) {
+    try { f(); } catch (e) { journal('[Arrêt]', e.message); }
+  }
+}
 for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => {
-    journal('Arrêt…');
-    try { secteursAlerte.arreter(); urgence.arreter(); anomaliesTrafic.arreter(); } catch { /* rien à enregistrer */ }
-    publicateurMc.fermer();
-    clientMqtt.end(true);
-    stockage.db.close();
-    process.exit(0);
-  });
+  process.on(sig, () => { journal('Arrêt…'); arreterProprement(); process.exit(0); });
 }

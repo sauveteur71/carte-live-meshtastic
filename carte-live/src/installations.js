@@ -66,7 +66,15 @@ function creerInstallations(dossier) {
     completer(num, champs, auteur) {
       const actuel = { ...(donnees[String(num)] || {}) };
       delete actuel.maj; delete actuel.par;
-      for (const [k, v] of Object.entries(champs || {})) { if (v == null || String(v).trim() === '') delete actuel[k]; else actuel[k] = v; }
+      // correction (sécurité mineure) : Object.entries ne lit que les propriétés propres (pas __proto__ hérité),
+      // mais rien n'empêchait jusqu'ici une clé __proto__/constructor/prototype propre (possible via JSON.parse
+      // d'un corps de requête) d'être réinjectée par actuel[k] = v, ce qui pollue le prototype d'un objet littéral.
+      // Les deux appelants actuels passent des clés fixes, non issues de l'utilisateur, mais cette fonction est
+      // publique : on se protège ici plutôt que de compter sur ses appelants.
+      for (const [k, v] of Object.entries(champs || {})) {
+        if (['__proto__', 'constructor', 'prototype'].includes(k)) continue;
+        if (v == null || String(v).trim() === '') delete actuel[k]; else actuel[k] = v;
+      }
       return this.ecrire(num, actuel, auteur);
     },
     ecrire(num, entree, auteur) {
