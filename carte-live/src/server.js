@@ -2274,6 +2274,27 @@ app.post('/api/reglages/alertes-messages', (req, res) => {
   try { res.json(alertesMessages.enregistrer(req.body || {})); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 
+// Anomalies de trafic (débit de paquets anormal par nœud) : voir anomalies-trafic.js. Réglages et acquittement
+// réservés au gestionnaire/admin ; le badge sur la carte (message WebSocket genre: 'anomalie-trafic') est public.
+app.get('/api/reglages/anomalies-trafic', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  res.json(anomaliesTrafic.reglages());
+});
+app.post('/api/reglages/anomalies-trafic', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try { res.json(anomaliesTrafic.enregistrerReglages(req.body || {})); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.get('/api/anomalies-trafic', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  const { depuis, nonAcquittees } = req.query;
+  res.json(anomaliesTrafic.listeJournal({ depuis: depuis ? Number(depuis) : 0, nonAcquittees: nonAcquittees === '1' || nonAcquittees === 'true' }));
+});
+app.post('/api/anomalies-trafic/:id/acquitter', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  const u = utilisateur(req);
+  try { res.json(anomaliesTrafic.acquitter(req.params.id, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+
 // Recherche dans les messages (Meshtastic et MeshCore) : mots du texte, nom ou identifiant de l'expéditeur (et du
 // destinataire d'un message direct). Mêmes droits que /api/messages et /api/mc/messages : membres connectés ;
 // démonstration : canaux publics seulement, jamais les messages directs.
@@ -3965,7 +3986,11 @@ function rafraichirEtat() {
       noterAlertesCrise([...dernieresAlertes, ...(config.meshcore.actif ? alertesMc : [])]);
     }
   } catch (e) { if (!(e instanceof ReferenceError)) journal('[Urgence]', e.message); }
-  diffuser({ genre: 'etat', stats: chronoTache('statistiques Meshtastic', () => reseau.statistiques()), alertes: dernieresAlertes, meshmonitor: typeof sourceMM !== 'undefined' && sourceMM ? sourceMM.etat() : null, radio: typeof sourceRadio !== 'undefined' && sourceRadio ? sourceRadio.etat() : null, ecoutes: resumeEcoutes() });
+  // Nœuds actuellement en anomalie de trafic : permet à un navigateur qui vient de se connecter d'afficher
+  // tout de suite les badges en cours sans attendre le prochain changement (voir anomalies-trafic.js)
+  let anomaliesTraficActuelles = [];
+  try { anomaliesTraficActuelles = anomaliesTrafic.enAlerteActuel(); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Anomalies trafic]', e.message); }
+  diffuser({ genre: 'etat', stats: chronoTache('statistiques Meshtastic', () => reseau.statistiques()), alertes: dernieresAlertes, meshmonitor: typeof sourceMM !== 'undefined' && sourceMM ? sourceMM.etat() : null, radio: typeof sourceRadio !== 'undefined' && sourceRadio ? sourceRadio.etat() : null, ecoutes: resumeEcoutes(), anomaliesTrafic: anomaliesTraficActuelles });
 }
 setInterval(rafraichirEtat, 30000);
 let minuterieEtatMc = null;
@@ -4269,6 +4294,8 @@ modulesCrisePrets = true; // à partir d'ici, une ReferenceError dans crisePaque
 setInterval(() => { try { if (urgence.actif()) rafraichirEtat(); } catch (e) { journal('[Urgence]', e.message); } }, 10000).unref();
 // ---- Messages-balises et détection des messages « alerte » (résilience / aide à la population) ----------------
 const alertesMessages = require('./alertes-messages').creerAlertesMessages({ config, journal });
+// ---- Détecteur d'anomalies de trafic (débit de paquets anormal par nœud) : voir anomalies-trafic.js -----------
+const anomaliesTrafic = require('./anomalies-trafic').creerAnomaliesTrafic({ stockage, config, diffuser, journal });
 const balises = require('./balises').creerBalises(path.dirname(config.fichierBase));
 // Un envoi par balise toutes les ENVOI_BALISE_COOLDOWN_MS au minimum, par compte : une balise part en LoRa (duty
 // cycle réglementé, voir administration.envoyerTexte) ; un bénévole qui reclique par réflexe ne doit pas saturer

@@ -77,6 +77,8 @@ const etat = {
   classement: null,
   modeCarte: null,
   coucheCouvrir: null,
+  // Nœuds en anomalie de trafic (débit de paquets anormal, voir anomalies-trafic.js côté serveur) : num -> niveau
+  anomaliesTrafic: new Map(),
 };
 
 // ---- Utilitaires -----------------------------------------------------------
@@ -462,6 +464,8 @@ function iconeNoeud(n, alerte) {
   if (n.passerelle) classes.push(passerelleEnLigne(n) ? 'passerelle' : 'passerelle-hs');
   if (alerte && etat.legende.alertes) classes.push('alerte');
   if (etat.autresPresets && etat.autresPresets.nums.has(n.num)) classes.push('autre-preset');
+  const niveauTrafic = etat.anomaliesTrafic.get(n.num);
+  if (niveauTrafic) classes.push('anomalie-' + niveauTrafic);
   const coul = cat.couleur;
   const montrerNom = n.infrastructure || n.passerelle || carte.getZoom() >= 11;
   return L.divIcon({
@@ -6746,6 +6750,7 @@ function majEtat(e) {
   if (etat.admin && sig !== etat.sigRadio) { etat.sigRadio = sig; if ($('#form-envoi') && !$('#form-envoi').hidden) setTimeout(() => preparerEnvoi(), 1500); }
   etat.stats = e.stats;
   etat.alertes = e.alertes || [];
+  if (e.anomaliesTrafic) etat.anomaliesTrafic = new Map(e.anomaliesTrafic.map((a) => [a.num, a.niveau]));
   etat.radio = e.radio || null;
   etat.ecoutesMt = e.ecoutes || etat.ecoutesMt || [];
   const s = e.stats;
@@ -6884,6 +6889,10 @@ function connecterWs() {
       if (m.texte && etat.membre) { noterMessageRecu(m); chargerMessages(); }
     } else if (m.genre === 'etat') {
       majEtat(m);
+      dessinerNoeuds();
+    } else if (m.genre === 'anomalie-trafic') {
+      // Débit de paquets anormal (ou retour à la normale, niveau: null) pour un nœud : voir anomalies-trafic.js
+      if (m.niveau) etat.anomaliesTrafic.set(m.num, m.niveau); else etat.anomaliesTrafic.delete(m.num);
       dessinerNoeuds();
     } else if (m.genre === 'statut') {
       // Module radio ou MeshMonitor (re)connecté : des fiches entières peuvent avoir changé, liste complète

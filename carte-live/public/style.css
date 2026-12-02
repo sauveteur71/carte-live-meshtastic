@@ -217,6 +217,17 @@ table.voisins tr:hover td { background: rgba(255,255,255,.03); }
 .mk.passerelle .c::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 1.5px solid var(--p-position); opacity: .8; }
 .mk.infra.passerelle .c::after { border-radius: 3px; }
 .mk.alerte .c { background: var(--critique); box-shadow: 0 0 12px var(--critique); }
+/* Anomalie de trafic (débit de paquets anormal pour ce nœud, voir anomalies-trafic.js) : petit badge en haut à
+   droite du marqueur, distinct de .alerte (secteurs/urgence) pour ne pas confondre un problème technique radio
+   avec une alerte opérationnelle. */
+.mk.anomalie-surveillance::before, .mk.anomalie-critique::before {
+  content: "!"; position: absolute; left: 50%; top: 50%; transform: translate(2px, -11px);
+  width: 9px; height: 9px; border-radius: 50%; font: 700 8px/9px var(--police, sans-serif); text-align: center;
+  color: #1b1300; box-shadow: 0 0 4px rgba(0,0,0,.6); z-index: 2; animation: pulse-trafic 1.6s ease-in-out infinite;
+}
+.mk.anomalie-surveillance::before { background: var(--attention); }
+.mk.anomalie-critique::before { background: var(--critique); color: #fff; }
+@keyframes pulse-trafic { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .mk .lbl { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); font-size: 11px; color: var(--doux); white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 .mk.flash .c { animation: flash .9s ease-out; }
 @keyframes flash { 0% { transform: translate(-50%,-50%) scale(1.9); filter: brightness(2); } 100% { transform: translate(-50%,-50%) scale(1); } }
