@@ -1903,6 +1903,43 @@ app.get('/api/noeuds/:num/entendu-par', (req, res) => {
       FROM receptions r JOIN paquets p ON p.rowid = r.paquet WHERE p.de = @n AND r.heure >= @d AND r.passerelle != @n GROUP BY r.passerelle ORDER BY dernier DESC`).all({ n, d: depuis }));
 });
 
+// Comparaison de deux nœuds (écran « Signal », inspiré de l'outil tiers Vigito) : SNR/RSSI de chacun, la liaison
+// directe mesurée entre eux si elle existe (table liens, voir base.js), un petit historique récent de leurs
+// réceptions directes, et les nœuds entendus par un seul des deux (utile pour repérer un trou de couverture ou
+// un relais qui gêne un seul des deux). Mêmes droits que la fiche d'un nœud : ouvert à tous, précision de
+// position réduite pour le public (gérée par reseau.vueNoeud).
+app.get('/api/noeuds/:a/comparer/:b', (req, res) => {
+  const numA = Number(req.params.a) >>> 0, numB = Number(req.params.b) >>> 0;
+  if (!numA || !numB) return res.status(400).json({ erreur: 'Nœud inconnu' });
+  if (numA === numB) return res.status(400).json({ erreur: 'Choisissez deux nœuds différents' });
+  const admin = estMembre(req);
+  const noeudA = stockage.q.noeud.get(numA), noeudB = stockage.q.noeud.get(numB);
+  if (!noeudA || !noeudB) return res.status(404).json({ erreur: 'Nœud inconnu' });
+  const db = stockage.db;
+  const depuis = Date.now() - config.retentionJours * 86400000;
+  const nomDe = (x) => { const r = stockage.q.noeud.get(x >>> 0); return r ? r.nom_long || r.nom_court || r.id : '!' + (x >>> 0).toString(16).padStart(8, '0'); };
+  // Liaison directe mesurée (table liens, orientée : ligne a=X, b=Y signifie « Y a entendu X directement »)
+  const ligneLien = db.prepare('SELECT snr, rssi, nb, premier_vu AS premierVu, dernier_vu AS dernierVu, distance_km AS distanceKm, suspect, source FROM liens WHERE a = ? AND b = ? ORDER BY dernier_vu DESC LIMIT 1');
+  // Historique récent des réceptions directes (0 saut), toutes passerelles confondues : mini-courbe SNR/RSSI
+  const histo = db.prepare(`SELECT r.heure, r.snr, r.rssi FROM receptions r JOIN paquets p ON p.rowid = r.paquet
+      WHERE p.de = ? AND r.sauts = 0 AND r.snr IS NOT NULL AND r.heure >= ? ORDER BY r.heure DESC LIMIT 40`);
+  // Voisins directs de chacun (liens récents, dans un sens ou l'autre) : sert à dire qui est entendu par un
+  // seul des deux nœuds comparés, utile pour repérer un trou de couverture propre à l'un d'eux.
+  const voisinsDe = (x) => new Set(db.prepare('SELECT a, b FROM liens WHERE (a = @x OR b = @x) AND dernier_vu >= @depuis').all({ x, depuis }).map((l) => (l.a === x ? l.b : l.a)).filter((v) => v !== numA && v !== numB));
+  const voisA = voisinsDe(numA), voisB = voisinsDe(numB);
+  const seul = (ceux, autres) => [...ceux].filter((v) => !autres.has(v)).map((v) => ({ num: v, nom: nomDe(v) })).sort((x, y) => x.nom.localeCompare(y.nom)).slice(0, 25);
+  res.set('Cache-Control', 'no-store').json({
+    a: reseau.vueNoeud(noeudA, admin),
+    b: reseau.vueNoeud(noeudB, admin),
+    // « aEntendB » : numA a entendu numB directement (ligne liens.a = numB, liens.b = numA)
+    liaison: { aEntendB: ligneLien.get(numB, numA) || null, bEntendA: ligneLien.get(numA, numB) || null },
+    historiqueA: histo.all(numA, depuis).reverse(),
+    historiqueB: histo.all(numB, depuis).reverse(),
+    seulA: seul(voisA, voisB), seulB: seul(voisB, voisA),
+    communs: [...voisA].filter((v) => voisB.has(v)).length,
+  });
+});
+
 // ---- Responsable de chaque nœud (membres : nom ; gestionnaires : contact ; modification : qui peut gérer le nœud) ----
 const responsables = require('./responsables').creerResponsables({ config, comptes, journal });
 app.get('/api/responsables', (req, res) => {
