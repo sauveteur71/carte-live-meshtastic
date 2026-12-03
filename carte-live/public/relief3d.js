@@ -33,6 +33,8 @@
   const exaInit = Number(memo('exa')) || 1.5;
   $('#exa').value = exaInit;
   $('#val-exa').textContent = Number(exaInit).toLocaleString('fr-FR');
+  const reseauInit = ['tous', 'mt', 'mc'].includes(memo('reseau')) ? memo('reseau') : 'tous';
+  $('#reseau').value = reseauInit;
 
   const sources = { fond: { type: 'raster', tileSize: 256, ...FONDS[fondChoisi] } };
   const couches = [{ id: 'fond', type: 'raster', source: 'fond' }];
@@ -110,11 +112,29 @@
       marqueurs.push(m);
     }
   }
-  async function charger() {
-    const [mt, liensMt, mc, liensMc] = await Promise.all([lire('/api/noeuds'), lire('/api/liens?heures=24'), lire('/api/mc/noeuds'), lire('/api/mc/liens?heures=24')]);
+  // Sélecteur « Réseau » (Meshtastic / MeshCore / les deux) : les deux réseaux sont toujours récupérés,
+  // seul l'affichage (nœuds, liaisons, légende) est filtré — pas de rechargement réseau au changement.
+  let brut = { mt: [], mc: [], liensMt: [], liensMc: [] };
+  const reseauActif = () => ($('#reseau') ? $('#reseau').value : 'tous');
+  function majLegende() {
+    if (document.body.classList.contains('mode-profil')) return; // légende propre au profil, ne pas l'écraser
+    const mode = reseauActif();
     const l = [];
-    for (const n of mt || []) if (dedans(n)) l.push({ ...n, cle: 'mt' + n.num, reseau: 'mt', nom: n.nomLong || n.nomCourt || n.id });
-    for (const n of Array.isArray(mc) ? mc : []) if (n.infrastructure && dedans(n)) l.push({ ...n, cle: 'mc' + n.cle, reseau: 'mc', nom: n.nom || n.id, nomCourt: (n.nom || n.id || '').slice(0, 14) });
+    if (mode !== 'mc') {
+      l.push('<div><i style="background: var(--infra)"></i> Relais (Meshtastic)</div>');
+      l.push('<div><i style="background: var(--passerelle)"></i> Passerelle MQTT</div>');
+    }
+    l.push('<div><i style="background: var(--client)"></i> Nœud mobile</div>');
+    if (mode !== 'mt') l.push('<div><i class="carre" style="background: var(--mc)"></i> Répéteur MeshCore</div>');
+    l.push('<div><i style="background: var(--eteint)"></i> Plus entendu</div>');
+    l.push('<div><b class="ligne" style="background: #3ee68a"></b> <span>Bonne liaison ·</span> <b class="ligne" style="background: #ff5c6c"></b> <span>limite</span></div>');
+    $('#legende').innerHTML = l.join('');
+  }
+  function recalculer() {
+    const mode = reseauActif();
+    const l = [];
+    if (mode !== 'mc') for (const n of brut.mt) if (dedans(n)) l.push({ ...n, cle: 'mt' + n.num, reseau: 'mt', nom: n.nomLong || n.nomCourt || n.id });
+    if (mode !== 'mt') for (const n of brut.mc) if (n.infrastructure && dedans(n)) l.push({ ...n, cle: 'mc' + n.cle, reseau: 'mc', nom: n.nom || n.id, nomCourt: (n.nom || n.id || '').slice(0, 14) });
     noeuds = l;
     const pos = new Map(l.map((n) => [n.cle, n]));
     const traits = [];
@@ -125,8 +145,8 @@
         traits.push({ type: 'Feature', properties: { snr: x.snr == null ? null : Number(x.snr), mc: prefixe === 'mc' }, geometry: { type: 'LineString', coordinates: [[a.lon, a.lat], [b.lon, b.lat]] } });
       }
     };
-    ajouter(liensMt, 'mt');
-    ajouter(Array.isArray(liensMc) ? liensMc : [], 'mc');
+    if (mode !== 'mc') ajouter(brut.liensMt, 'mt');
+    if (mode !== 'mt') ajouter(brut.liensMc, 'mc');
     const donnees = { type: 'FeatureCollection', features: traits };
     if (carte.getSource('liens')) carte.getSource('liens').setData(donnees);
     else {
@@ -140,9 +160,16 @@
     const vis = $('#voir-liens').checked ? 'visible' : 'none';
     for (const c of ['liens', 'liens-mc', 'liens-halo']) carte.setLayoutProperty(c, 'visibility', vis);
     dessinerNoeuds();
+    majLegende();
+  }
+  async function charger() {
+    const [mt, liensMt, mc, liensMc] = await Promise.all([lire('/api/noeuds'), lire('/api/liens?heures=24'), lire('/api/mc/noeuds'), lire('/api/mc/liens?heures=24')]);
+    brut = { mt: mt || [], mc: Array.isArray(mc) ? mc : [], liensMt: liensMt || [], liensMc: Array.isArray(liensMc) ? liensMc : [] };
+    recalculer();
   }
   await charger();
   setInterval(charger, 120000);
+  $('#reseau').onchange = () => { memo('reseau', $('#reseau').value); recalculer(); };
 
   // ---- Profil de liaison en 3D (?profil=1&a=…&b=… ou aLat/aLon/bLat/bLon, mêmes réglages que le profil 2D) --
   // Visée et 1re zone de Fresnel dessinées en volumes (extrusions) découpés en tronçons : MapLibre pose chaque
