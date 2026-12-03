@@ -255,7 +255,7 @@ Les contributions sont bienvenues : ouvrez une *issue* pour proposer une idée o
 
 ## Licence et données
 
-- Code sous licence **GNU GPL v3** (voir [LICENSE](LICENSE)), comme le projet Meshtastic.
+- Code sous licence **GNU AGPL v3** (voir [LICENSE](LICENSE)), comme le projet Meshtastic.
 - Protobufs : [meshtastic/protobufs](https://github.com/meshtastic/protobufs) (GPL v3).
 - Format des paquets MeshCore : documentation de [meshcore-dev/MeshCore](https://github.com/meshcore-dev/MeshCore) (MIT) ; format MQTT de [meshcoretomqtt](https://github.com/Cisien/meshcoretomqtt).
 - Fonds et relief : © IGN Géoplateforme (licence ouverte Etalab) · OpenStreetMap © contributeurs (ODbL) · communes : API Géo de l'État · relief approximatif mondial (facultatif) : NOAA NCEI ETOPO1 (domaine public).
@@ -267,7 +267,7 @@ Les contributions sont bienvenues : ouvrez une *issue* pour proposer une idée o
 
 **Carte live Meshtastic** is a self-hosted live map, monitoring and **remote administration** tool for a local Meshtastic mesh (interface and built-in help in **French and English**, chosen automatically from the browser language or in *Settings › Display › Language*). It listens to your MQTT broker and/or a radio module (Wi-Fi, or USB through a small Go *agent*), stores history in SQLite, shows nodes, measured RF links, telemetry, alerts and packet details, estimates coverage from the French IGN terrain model, ranks the best hilltop sites (with road / 4×4 / footpath access from OpenStreetMap), and lets you read and edit node settings over LoRa (PKI admin, firmware ≥ 2.5), check that all your nodes share the same configuration, and generate channel QR codes. It also maps **MeshCore** networks (alone or overlaid on Meshtastic): repeaters, room servers, companions, links deduced from packet paths, a live packet analyzer, a companion radio used as observer (Wi-Fi, USB or Bluetooth), and meshcoretomqtt-compatible MQTT ingest and republishing.
 
-Quick start: `cp .env.exemple .env && docker compose up -d`, then open `http://SERVER_IP:8095` and follow the setup wizard. Multi-arch images (amd64/arm64) are published on GitHub Container Registry: **a 64-bit system is required** (32-bit Raspberry Pi OS / armhf is not supported). Licensed under GPL-3.0.
+Quick start: `cp .env.exemple .env && docker compose up -d`, then open `http://SERVER_IP:8095` and follow the setup wizard. Multi-arch images (amd64/arm64) are published on GitHub Container Registry: **a 64-bit system is required** (32-bit Raspberry Pi OS / armhf is not supported). Licensed under AGPL-3.0.
 
 ---
 Créé par **F4GLD**. Pour soutenir le projet : [don au Radio-club du Velay](https://www.helloasso.com/associations/radioclub-du-velay/formulaires/2).
