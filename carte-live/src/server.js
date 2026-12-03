@@ -1103,13 +1103,15 @@ app.get('/api/recherche', async (req, res) => {
     fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lon}&limit=5&index=address`, { headers: ua, signal: AbortSignal.timeout(6000) }).then((r) => r.json()).catch(() => null),
   ]);
   const TYPES = { place: 'Lieu-dit', highway: 'Rue', building: 'Bâtiment', amenity: 'Service', tourism: 'Tourisme', historic: 'Monument', natural: 'Nature', leisure: 'Loisir', shop: 'Commerce', man_made: 'Ouvrage', boundary: 'Commune', railway: 'Gare', waterway: 'Cours d’eau', landuse: 'Zone' };
+  const VILLES = ['city', 'town', 'village', 'municipality', 'borough'];
   const sortie = [];
   for (const f of (osm && osm.features) || []) {
     const p = f.properties || {};
     const [x, y] = f.geometry.coordinates;
     const nom = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || p.city;
     if (!nom) continue;
-    sortie.push({ type: TYPES[p.osm_key] || 'Lieu', nom, detail: [p.city && p.city !== nom ? p.city : null, p.county].filter(Boolean).join(' · '), lat: y, lon: x, zoom: p.osm_key === 'boundary' || p.osm_value === 'city' ? 13 : 17 });
+    const ville = p.osm_key === 'place' && VILLES.includes(p.osm_value);
+    sortie.push({ type: ville ? 'Ville' : (TYPES[p.osm_key] || 'Lieu'), nom, detail: [p.city && p.city !== nom ? p.city : null, p.county].filter(Boolean).join(' · '), lat: y, lon: x, zoom: p.osm_key === 'boundary' || ville ? 13 : 17 });
   }
   for (const f of (ign && ign.features) || []) {
     const p = f.properties || {};
@@ -1117,9 +1119,16 @@ app.get('/api/recherche', async (req, res) => {
     if (sortie.some((o) => Math.abs(o.lat - y) < 0.0005 && Math.abs(o.lon - x) < 0.0005)) continue;
     sortie.push({ type: p.type === 'municipality' ? 'Commune' : 'Adresse', nom: p.label || p.name, detail: p.context || '', lat: y, lon: x, zoom: p.type === 'municipality' ? 13 : 17 });
   }
+  // Priorité d'affichage par type : une ville/commune cherchée par son nom doit passer devant une rue, un
+  // lieu-dit ou un service homonyme — tri stable (à priorité égale, l'ordre de pertinence d'origine est gardé)
+  const PRIORITE_TYPE = { Commune: 0, Ville: 0, Adresse: 1, 'Lieu-dit': 2 };
+  const parPriorite = (liste) => liste
+    .map((o, i) => [o, i])
+    .sort((a, b) => ((PRIORITE_TYPE[a[0].type] ?? 3) - (PRIORITE_TYPE[b[0].type] ?? 3)) || (a[1] - b[1]))
+    .map(([o]) => o);
   // Les résultats proches (≤ 100 km) passent devant
   const centre = { lat, lon };
-  const proches = sortie.filter((o) => distKm(centre, o) <= 100), loin = sortie.filter((o) => distKm(centre, o) > 100);
+  const proches = parPriorite(sortie.filter((o) => distKm(centre, o) <= 100)), loin = parPriorite(sortie.filter((o) => distKm(centre, o) > 100));
   const r = [...locaux, ...proches, ...loin].filter((o, i, t) => t.findIndex((x) => Math.abs(x.lat - o.lat) < 0.0003 && Math.abs(x.lon - o.lon) < 0.0003) === i).slice(0, 10);
   cacheRecherche.set(cle, { t: Date.now(), r });
   if (cacheRecherche.size > 500) cacheRecherche.delete(cacheRecherche.keys().next().value);
