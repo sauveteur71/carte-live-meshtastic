@@ -3,13 +3,21 @@
 // calculés à partir des données détaillées avant qu'elles ne soient purgées.
 // + compactage hebdomadaire de la base quand beaucoup de place a été libérée par les purges.
 
-const COLONNES = ['mt_noeuds_actifs', 'mt_actifs_zone', 'mt_passerelles', 'mt_liens', 'mt_paquets', 'mt_canal_moyen', 'mt_canal_max', 'mc_noeuds_actifs', 'mc_paquets', 'couverture_pct'];
+// mt_noeuds_total : nombre CUMULÉ de nœuds Meshtastic distincts jamais vus (courbe de croissance, toujours
+// croissante) — différent de mt_noeuds_actifs, qui ne compte que les nœuds actifs en ce moment et peut redescendre.
+const COLONNES = ['mt_noeuds_actifs', 'mt_actifs_zone', 'mt_passerelles', 'mt_liens', 'mt_paquets', 'mt_canal_moyen', 'mt_canal_max', 'mc_noeuds_actifs', 'mc_paquets', 'couverture_pct', 'mt_noeuds_total'];
 
 function creerHistorique(db, config, sources, journal) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS historique_heure (heure INTEGER PRIMARY KEY, ${COLONNES.map((c) => c + ' REAL').join(', ')});
     CREATE TABLE IF NOT EXISTS historique_jour (jour TEXT PRIMARY KEY, ${COLONNES.map((c) => c + ' REAL').join(', ')}, ${COLONNES.map((c) => c + '_max REAL').join(', ')});
   `);
+  // Migration douce : colonne ajoutée après la première version (base d'une carte déjà en service)
+  const colonnes = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  const ajouter = (table, col) => { if (!colonnes(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} REAL`); };
+  ajouter('historique_heure', 'mt_noeuds_total');
+  ajouter('historique_jour', 'mt_noeuds_total');
+  ajouter('historique_jour', 'mt_noeuds_total_max');
   const inserer = db.prepare(`INSERT OR REPLACE INTO historique_heure (heure, ${COLONNES.join(', ')}) VALUES (@heure, ${COLONNES.map((c) => '@' + c).join(', ')})`);
   const jourDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -63,6 +71,30 @@ function creerHistorique(db, config, sources, journal) {
     } catch (e) { journal('[Historique] reconstitution impossible :', e.message); }
   }
 
+  // Courbe de croissance (nombre cumulé de nœuds distincts jamais vus) : contrairement au trafic, la table
+  // noeuds_identite (jamais purgée, voir base.js) garde la date du premier contact de chaque nœud depuis le tout
+  // début, donc on peut reconstituer l'historique complet dès l'ajout de cette fonction, pas seulement à partir
+  // d'aujourd'hui. Ne tourne qu'une fois (tant que le plus ancien jour connu n'a pas encore cette valeur).
+  function backfillCroissance() {
+    try {
+      const premiereLigne = db.prepare('SELECT mt_noeuds_total FROM historique_jour ORDER BY jour ASC LIMIT 1').get();
+      if (premiereLigne && premiereLigne.mt_noeuds_total != null) return;
+      const parJour = db.prepare('SELECT (premier_vu / 86400000) AS j, COUNT(*) AS n FROM noeuds_identite WHERE premier_vu IS NOT NULL GROUP BY j ORDER BY j').all();
+      if (!parJour.length) return;
+      const maintenantJ = Math.floor(Date.now() / 86400000);
+      let cumul = 0;
+      const maj = db.prepare('INSERT INTO historique_jour (jour, mt_noeuds_total, mt_noeuds_total_max) VALUES (?, ?, ?) ON CONFLICT(jour) DO UPDATE SET mt_noeuds_total = excluded.mt_noeuds_total, mt_noeuds_total_max = excluded.mt_noeuds_total_max');
+      db.transaction(() => {
+        for (const { j, n } of parJour) {
+          cumul += n;
+          if (j > maintenantJ) continue; // horloge d'un nœud en avance : ignoré, pas de date future dans la courbe
+          maj.run(jourDe(j * 86400000), cumul, cumul);
+        }
+      })();
+      journal(`[Historique] courbe de croissance reconstituée : ${parJour.length} jour(s) d'historique, ${cumul} nœud(s) au total`);
+    } catch (e) { journal('[Historique] reconstitution de la courbe de croissance impossible :', e.message); }
+  }
+
   // Compactage : le dimanche vers 4 h, si plus d'un quart du fichier est de la place libérée
   function compacterSiUtile(forcer) {
     const pages = db.pragma('page_count', { simple: true }), libres = db.pragma('freelist_count', { simple: true }), taille = db.pragma('page_size', { simple: true });
@@ -78,6 +110,7 @@ function creerHistorique(db, config, sources, journal) {
   }
 
   reconstituer();
+  backfillCroissance();
   let derniereHeure = Math.floor(Date.now() / 3600000);
   setInterval(() => {
     const h = Math.floor(Date.now() / 3600000);

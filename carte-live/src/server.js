@@ -402,7 +402,44 @@ app.get('/api/noeuds/:num', (req, res) => {
   d.sante = analyse.sante(num);
   if (estMembre(req)) d.installation = installations.lire(num, peutGerer(req, num));
   d.gerable = peutGerer(req, num);
+  d.journal = journalNoeud(num, req);
   res.json(d);
+});
+// ---- Journal de bord d'un nœud (notes collaboratives) ------------------------------------------------
+// Plusieurs entrées datées et attribuées, dans l'ordre chronologique : pas un champ unique écrasé à chaque fois.
+// Lecture ouverte à qui voit déjà la fiche (comme le reste de /api/noeuds/:num, public y compris) ; écriture
+// réservée à la gestion (estGestion + peutGerer, comme la fiche d'installation) ; une entrée écrite ne se modifie
+// jamais a posteriori (intégrité du journal), seule sa suppression est possible, par son auteur ou un admin.
+const TAILLE_NOTE_MAX = 500;
+function journalNoeud(num, req) {
+  const c = utilisateur(req);
+  return stockage.q.notesNoeud.all(num).map((n) => ({ id: n.id, heure: n.heure, auteur: n.auteur || null, texte: n.texte, moi: !!c && c.id === n.compte_id }));
+}
+app.post('/api/noeuds/:num/journal', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  if (!peutGerer(req, req.params.num)) return refuserSecteur(res);
+  const num = Number(req.params.num) >>> 0;
+  const texte = String((req.body || {}).texte || '').trim().slice(0, TAILLE_NOTE_MAX);
+  if (!texte) return res.status(400).json({ erreur: 'Texte vide' });
+  const c = utilisateur(req);
+  const heure = Date.now();
+  stockage.q.insererNote.run({ num, heure, compteId: c ? c.id : null, auteur: nomCompte(c), texte });
+  audit.noter(nomCompte(c), req.ip, 'Nœud : entrée de journal ajoutée', `!${num.toString(16).padStart(8, '0')}`, true);
+  res.json({ ok: true, journal: journalNoeud(num, req) });
+});
+app.delete('/api/noeuds/:num/journal/:id', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  if (!peutGerer(req, req.params.num)) return refuserSecteur(res);
+  const num = Number(req.params.num) >>> 0, id = Number(req.params.id);
+  const n = stockage.q.noteParId.get(id, num);
+  if (!n) return res.status(404).json({ erreur: 'Entrée inconnue' });
+  const c = utilisateur(req);
+  // Admin : peut retirer n'importe quelle entrée (modération). Gestionnaire : seulement la sienne — jamais
+  // celle d'un autre, pour garder le journal fiable (chacun répond de ce qu'il a écrit).
+  if (!estAdmin(req) && (!c || c.id !== n.compte_id)) return res.status(403).json({ erreur: 'Vous ne pouvez retirer que vos propres entrées' });
+  stockage.q.supprimerNote.run(id, num);
+  audit.noter(nomCompte(c), req.ip, 'Nœud : entrée de journal supprimée', `!${num.toString(16).padStart(8, '0')}`, true);
+  res.json({ ok: true, journal: journalNoeud(num, req) });
 });
 // Fiche d'installation d'un relais (antenne, hauteur, alimentation, site) : lecture membres, écriture admin
 let minuterieReclassement = null;
@@ -3158,6 +3195,7 @@ app.delete('/api/noeuds/:num', (req, res) => {
     db.prepare('DELETE FROM positions WHERE num = ?').run(num);
     db.prepare('DELETE FROM telemetrie WHERE num = ?').run(num);
     db.prepare('DELETE FROM liens WHERE a = ? OR b = ?').run(num, num);
+    stockage.q.supprimerNotesNoeud.run(num);
     return k;
   })();
   const nom = (n && (n.nom_long || n.nom_court)) || '!' + num.toString(16).padStart(8, '0');
@@ -5622,7 +5660,10 @@ const historique = creerHistorique(stockage.db, config, {
   meshtastic: () => {
     const st = reseau.statistiques(), z = config.zone, limite = Date.now() - config.seuils.actifMinutes * 60000;
     const actifsZone = stockage.q.noeuds.all().filter((n) => n.lat != null && n.lat >= z[0] && n.lat <= z[2] && n.lon >= z[1] && n.lon <= z[3] && (n.dernier_vu || 0) >= limite).length;
-    return { mt_noeuds_actifs: st.actifs, mt_actifs_zone: actifsZone, mt_passerelles: st.passerellesEnLigne, mt_liens: st.liens, mt_paquets: st.paquetsHeure, mt_canal_moyen: st.canalMoyen, mt_canal_max: st.canalMax };
+    // Croissance du réseau : nombre cumulé de nœuds distincts jamais vus (ne redescend jamais, contrairement à
+    // mt_noeuds_actifs), d'après noeuds_identite qui n'est jamais purgée — voir base.js et historique.js
+    const total = stockage.q.totalIdentiteJusque.get(Date.now()).n;
+    return { mt_noeuds_actifs: st.actifs, mt_actifs_zone: actifsZone, mt_passerelles: st.passerellesEnLigne, mt_liens: st.liens, mt_paquets: st.paquetsHeure, mt_canal_moyen: st.canalMoyen, mt_canal_max: st.canalMax, mt_noeuds_total: total };
   },
   meshcore: () => {
     if (!config.meshcore.actif) return {};

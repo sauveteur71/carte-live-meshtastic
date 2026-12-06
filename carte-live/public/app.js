@@ -2971,6 +2971,42 @@ function htmlInstallation(n, f) {
     <p class="erreur" id="install-retour"></p>
   </form>`;
 }
+// ---- Journal de bord d'un nœud (notes collaboratives) ---------------------------------------------
+// Plusieurs entrées datées et attribuées, dans l'ordre chronologique : pas un champ unique écrasé à chaque fois
+// (voir la fiche d'installation, qui elle est bien un champ unique). Lecture ouverte à tous, écriture réservée
+// à la gestion de ce nœud, suppression limitée à sa propre entrée (ou à l'admin) : une entrée ne se modifie jamais.
+function htmlJournal(n, journal) {
+  journal = journal || [];
+  const peutEcrire = etat.membre && gerable(n.num);
+  const lignes = journal.map((e) => `<div class="proposition" data-journal-id="${e.id}">
+      <div class="entete-prop"><b>${esc(e.auteur || 'Anonyme')}</b><span class="marge">${ilYa(e.heure)}</span>${(e.moi || etat.admin) ? `<button class="mini" data-suppr-journal="${e.id}" title="Retirer cette entrée">🗑</button>` : ''}</div>
+      <div class="meta-longue">${esc(e.texte).replace(/\n/g, '<br>')}</div>
+    </div>`).join('');
+  return `${lignes || '<div class="vide">Aucune entrée pour le moment.</div>'}
+    ${peutEcrire ? `<form id="f-journal" class="form-edit">
+      <label>Nouvelle entrée <textarea name="texte" rows="3" maxlength="500" placeholder="Date de déploiement, changement de réglage, panne, prochaine étape…" required></textarea></label>
+      <div class="actions-prop"><button type="submit" class="principal">Ajouter au journal</button></div>
+      <p class="erreur" id="journal-retour"></p>
+    </form>` : '<p class="note">Connexion avec droits de gestion sur ce nœud requise pour écrire dans le journal.</p>'}
+    <p class="note">Un vrai journal de bord : chaque entrée garde son auteur et sa date, et n’est jamais réécrite. Seule une suppression est possible (sa propre entrée, ou n’importe laquelle pour un administrateur).</p>`;
+}
+function brancherJournal(n) {
+  const rafraichir = (journal) => { $('#fiche-contenu').querySelectorAll('[data-pf="journal"]')[0].innerHTML = htmlJournal(n, journal); brancherJournal(n); };
+  const zone = $('[data-pf="journal"]');
+  if (!zone) return;
+  zone.querySelectorAll('[data-suppr-journal]').forEach((b) => (b.onclick = async () => {
+    if (!(await confirmer('Retirer cette entrée du journal ?'))) return;
+    try { const r = await api(`/api/noeuds/${n.num}/journal/${b.dataset.supprJournal}`, { method: 'DELETE' }); rafraichir(r.journal); } catch (err) { alert(err.message); }
+  }));
+  const fo = $('#f-journal');
+  if (!fo) return;
+  fo.onsubmit = async (e) => {
+    e.preventDefault();
+    const texte = String(new FormData(fo).get('texte') || '').trim();
+    if (!texte) return;
+    try { const r = await postJson(`/api/noeuds/${n.num}/journal`, { texte }); rafraichir(r.journal); } catch (err) { $('#journal-retour').textContent = err.message; }
+  };
+}
 // ---- Calculette des pertes de câble et connecteurs ------------------------------------------------
 // Valeurs typiques à ~870 MHz (dB pour 100 m) ; la perte d'un coaxial croît à peu près comme la racine de la fréquence.
 const CABLES = [
@@ -3181,7 +3217,7 @@ async function ouvrirFiche(num) {
       ${badgeAutonomie(d.autonomie)}
     </div>
     <nav class="onglets-fiche">
-      <button data-of="infos" class="actif">Informations</button><button data-of="telem">Télémétries</button><button data-of="voisins">Voisins</button><button data-of="config">Configuration</button>${etat.membre ? `<button data-of="install">Installation${d.installation ? ' ✓' : ''}</button>` : ''}<button data-of="stats">Statistiques</button><button data-of="trames">Trames</button>
+      <button data-of="infos" class="actif">Informations</button><button data-of="telem">Télémétries</button><button data-of="voisins">Voisins</button><button data-of="config">Configuration</button>${etat.membre ? `<button data-of="install">Installation${d.installation ? ' ✓' : ''}</button>` : ''}<button data-of="journal">Journal de bord${d.journal && d.journal.length ? ` (${d.journal.length})` : ''}</button><button data-of="stats">Statistiques</button><button data-of="trames">Trames</button>
     </nav>
     <div data-pf="stats" hidden><div id="stats-noeud" class="vide">Chargement…</div></div>
     <div data-pf="infos">
@@ -3234,6 +3270,7 @@ async function ouvrirFiche(num) {
     ${etat.admin ? '<div class="boutons"><button data-qr-reglages class="principal">🔳 QR code des réglages (canaux + radio)</button></div><p class="note">Le QR code reprend les canaux et le réglage LoRa du nœud : scanné par un autre module, il lui donne exactement la même configuration de canaux.</p>' : ''}
     </div>
     ${etat.membre ? `<div data-pf="install" hidden>${htmlInstallation(n, d.installation)}</div>` : ''}
+    <div data-pf="journal" hidden>${htmlJournal(n, d.journal)}</div>
     <div data-pf="trames" hidden>
     <div class="boutons"><button id="toutes-trames">📋 Toutes les trames, avec filtres</button></div>
     <div class="flux">${d.paquets.slice(0, 25).map((p) => lignePaquet({ ...p, passerelle: null }, false)).join('') || '<div class="vide">Aucun paquet.</div>'}</div>
@@ -3245,6 +3282,7 @@ async function ouvrirFiche(num) {
   }));
   $('#toutes-trames').onclick = () => ouvrirTrames(n.num);
   brancherInstallation(n, d.installation);
+  brancherJournal(n);
   chargerEntenduPar(n);
   $('#fiche-contenu').querySelectorAll('[data-qr-reglages]').forEach((b) => (b.onclick = () => ouvrirQr(n)));
 
@@ -3643,8 +3681,13 @@ async function chargerHistorique() {
   const s = etat.config.seuils;
   const unite = r.pas === 'jour' ? 'jour' : 'heure';
   const c = (cle, lib, u, dec, seuil) => courbe(p, cle, lib, u, dec, seuil) || '';
+  // Courbe de croissance (nombre cumulé de nœuds jamais vus) : toujours montante, à distinguer de « nœuds actifs »
+  // (ci-dessous) qui fluctue selon qui est allumé en ce moment. Au pas jour, on prend le maximum du jour
+  // (mt_noeuds_total_max) : la valeur moyennée du jour ferait un escalier flou pour un compteur qui ne redescend jamais.
+  const pCroissance = r.pas === 'jour' ? p.map((x) => ({ heure: x.heure, mt_noeuds_total: x.mt_noeuds_total_max ?? x.mt_noeuds_total })) : p;
   z.innerHTML = `<div class="parametres compact"><label>Période <select id="histo-jours">${[[2, '48 h'], [7, '7 jours'], [30, '30 jours'], [90, '3 mois'], [365, '1 an']].map(([v, t]) => `<option value="${v}" ${v === jours ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     ${p.length < 2 ? '<div class="vide">L’historique se constitue : un point par heure. Les courbes apparaissent après quelques heures.</div>' : `
+    ${courbe(pCroissance, 'mt_noeuds_total', 'Croissance du réseau : nœuds distincts jamais vus (cumulé)', '', 0) || ''}
     ${c('mt_actifs_zone', `Nœuds Meshtastic actifs (${esc(etat.config.zoneNom)})`, '', 0)}
     ${c('mt_passerelles', 'Passerelles MQTT en ligne', '', 0)}
     ${c('mt_paquets', `Paquets Meshtastic par ${unite}`, '', 0)}

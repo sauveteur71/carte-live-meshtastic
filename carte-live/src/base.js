@@ -59,7 +59,29 @@ function ouvrirBase(fichier) {
       aller TEXT, snr_aller TEXT, retour TEXT, snr_retour TEXT, duree INTEGER, detail TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_traceroutes ON traceroutes(cible, heure);
+    -- Journal de bord d'un nœud (notes collaboratives) : plusieurs entrées datées et attribuées, jamais réécrites
+    -- (seule la suppression est permise, voir server.js) — un vrai journal, pas un champ unique écrasé à chaque fois.
+    CREATE TABLE IF NOT EXISTS notes_noeud (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      num INTEGER NOT NULL, heure INTEGER NOT NULL,
+      compte_id INTEGER, auteur TEXT, texte TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_notes_noeud ON notes_noeud(num, heure);
+    -- Identité des nœuds jamais purgée (contrairement à la table « noeuds », vidée des nœuds muets non infra après
+    -- RETENTION_JOURS) : sert uniquement à la courbe de croissance du réseau (nombre cumulé de nœuds distincts
+    -- jamais vus), qui doit rester vraie même après la purge d'un nœud resté silencieux depuis longtemps.
+    CREATE TABLE IF NOT EXISTS noeuds_identite (num INTEGER PRIMARY KEY, premier_vu INTEGER);
+    CREATE INDEX IF NOT EXISTS idx_noeuds_identite_vu ON noeuds_identite(premier_vu);
+    CREATE TRIGGER IF NOT EXISTS trg_noeuds_identite AFTER INSERT ON noeuds BEGIN
+      INSERT OR IGNORE INTO noeuds_identite (num, premier_vu) VALUES (NEW.num, COALESCE(NEW.premier_vu, NEW.dernier_vu));
+    END;
   `);
+  // Base déjà peuplée avant l'ajout de noeuds_identite : on reprend les nœuds déjà connus comme point de départ.
+  // Les nœuds déjà purgés avant cette mise à jour ne peuvent pas être retrouvés : la courbe démarre un peu en
+  // retard sur une base ancienne, mais ne se trompe plus à partir de maintenant.
+  if (!db.prepare('SELECT COUNT(*) AS n FROM noeuds_identite').get().n) {
+    db.exec("INSERT OR IGNORE INTO noeuds_identite (num, premier_vu) SELECT num, COALESCE(premier_vu, dernier_vu, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)) FROM noeuds");
+  }
   // Migrations douces (colonnes ajoutées après la première version)
   const colonnes = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   const ajouter = (table, col, type) => { if (!colonnes(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`); };
@@ -195,6 +217,15 @@ function creerStockage(fichier) {
     trExpirer: db.prepare(`UPDATE traceroutes SET statut='sans_reponse' WHERE statut='envoye' AND heure < ?`),
     trNoeud: db.prepare('SELECT * FROM traceroutes WHERE cible = ? ORDER BY heure DESC LIMIT ?'),
     trRecents: db.prepare('SELECT * FROM traceroutes ORDER BY heure DESC LIMIT ?'),
+    // Journal de bord d'un nœud : entrées dans l'ordre chronologique (comme un fil de notes, pas un tableau trié par nouveauté)
+    notesNoeud: db.prepare('SELECT * FROM notes_noeud WHERE num = ? ORDER BY heure ASC'),
+    insererNote: db.prepare('INSERT INTO notes_noeud (num, heure, compte_id, auteur, texte) VALUES (@num, @heure, @compteId, @auteur, @texte) RETURNING id'),
+    noteParId: db.prepare('SELECT * FROM notes_noeud WHERE id = ? AND num = ?'),
+    supprimerNote: db.prepare('DELETE FROM notes_noeud WHERE id = ? AND num = ?'),
+    supprimerNotesNoeud: db.prepare('DELETE FROM notes_noeud WHERE num = ?'),
+    // Courbe de croissance du réseau : nombre cumulé de nœuds distincts jamais vus, jusqu'à une date donnée
+    totalIdentiteJusque: db.prepare('SELECT COUNT(*) AS n FROM noeuds_identite WHERE premier_vu <= ?'),
+    premiersVusParJour: db.prepare("SELECT (premier_vu / 86400000) AS jour, COUNT(*) AS n FROM noeuds_identite GROUP BY jour ORDER BY jour"),
     telemetrieUptime: db.prepare('SELECT heure, uptime, tension FROM telemetrie WHERE num = ? AND heure >= ? ORDER BY heure'),
     heuresActives: db.prepare(`SELECT COUNT(DISTINCT heure / 3600000) AS n FROM paquets WHERE de = ? AND heure >= ?`),
     rejeu: db.prepare(`SELECT p.de, p.port, p.heure, p.sauts, r.passerelle, r.relais_num AS relais, r.snr

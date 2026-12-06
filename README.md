@@ -4,7 +4,7 @@
 
 [![Dernière version](https://img.shields.io/github/v/release/sauveteur71/carte-live-meshtastic?label=derni%C3%A8re%20version)](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest)
 
-**Version actuelle : 2.55.0** — [nouveautés](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest) · [toutes les versions](https://github.com/sauveteur71/carte-live-meshtastic/releases)
+**Version actuelle : 2.57.0** — [nouveautés](https://github.com/sauveteur71/carte-live-meshtastic/releases/latest) · [toutes les versions](https://github.com/sauveteur71/carte-live-meshtastic/releases)
 
 Carte en temps réel, supervision et **administration à distance** d'un réseau [Meshtastic](https://meshtastic.org) — et désormais [MeshCore](https://meshcore.co.uk) — local ou départemental : elle écoute votre broker MQTT et/ou un module radio, décode les paquets, garde l'historique et permet de programmer vos nœuds par LoRa.
 
@@ -34,12 +34,14 @@ Né pour un réseau mesh local en Haute-Loire (43), le programme s'installe pour
 - Secteur affiché au choix : votre département, le département et ses voisins (calculés automatiquement d'après le département choisi à l'installation), ou toute la France
 - Paquets animés en direct : une comète parcourt le trajet saut par saut (émetteur → relais → récepteur), une par récepteur ; les liaisons empruntées s'allument et les axes les plus utilisés depuis 10 min sont soulignés. Pour Meshtastic, quand les relais intermédiaires ne sont pas connus, le trajet le plus probable est déduit des liaisons observées (tracé en pointillé)
 - Fiche détaillée de chaque nœud : informations, télémétries, voisins (« entendu par »), configuration déduite, toutes les trames avec filtres
+- **Journal de bord par nœud** : plusieurs entrées datées et attribuées (comme un petit fil de notes), pour noter une date de déploiement, un changement de réglage, une panne, une prochaine étape ; lecture ouverte à tous, écriture réservée à la gestion de ce nœud, suppression limitée à sa propre entrée (ou à l'administrateur)
 - Alertes : nœud muet, batterie faible, canal saturé, passerelle hors ligne…
 - **Liaisons à sens unique** : « B entend A mais A n'entend jamais B », liaisons très déséquilibrées et nœuds que personne n'entend
 - **Chemins mesurés** : traceroutes automatiques (nœuds clés, la nuit si souhaité), chemin aller/retour avec le SNR de chaque saut, route changée
 - **Couverture mesurée** : d'où les nœuds sont réellement reçus (positions + réceptions des passerelles), relevés de terrain avec un module mobile, recalage du modèle de relief
 - **Maintenance** (onglet *Statistiques*) : charge radio des relais (temps d'émission, occupation du canal, tendance et alerte avant la limite de 10 %), autonomie (« tiendrait X jours sans soleil », relais qui ne se recharge plus), firmwares (version de chaque relais face à la dernière version stable), conseils de rôles (routeurs redondants ou mal placés, clients bien placés, rôles obsolètes)
 - **Historique sur plus d'un an** (onglet *Statistiques*) : nœuds actifs, passerelles, trafic, occupation du canal, couverture calculée ; compactage automatique de la base
+- **Courbe de croissance du réseau** (onglet *Statistiques*) : nombre cumulé de nœuds distincts jamais vus depuis le début — une courbe qui ne redescend jamais, contrairement aux nœuds actifs, utile comme argument de croissance pour la presse ou des sponsors
 - **Santé de la carte** (onglet *Réseau*) : processeur, mémoire, réactivité (gels et tâches les plus lentes), disque, base, MQTT, avec alertes
 - **Sauvegarde automatique des réglages** chaque nuit (comptes, fiches, configurations, mots de passe MeshCore), téléchargeable et restaurable (*Connexion › Sauvegardes*)
 - **Fiche d'installation des relais** : antenne, hauteur, gain, câble, puissance, alimentation, site ; utilisée par les calculs de couverture

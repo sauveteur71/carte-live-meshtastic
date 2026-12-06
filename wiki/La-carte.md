@@ -24,6 +24,7 @@ La bulle prévient, elle n'empêche rien : c'est toujours le serveur qui accepte
 - **Légende et filtres** : relais, clients, clients muets, traceurs, inconnus, inactifs, passerelles MQTT en ligne, nœuds en alerte.
 - Secteur affiché (menu en haut) : le département, le département et ses voisins, une **région de France** ou toute la France. Le choix est gardé d’une visite à l’autre. On ne voit que ce que la carte reçoit : la portée de votre broker MQTT et, pour MeshCore, le réglage « Paquets conservés » (département, voisins ou national).
 - Clic sur un nœud : **fiche détaillée** (informations, télémétrie, voisins, « entendu par », trames, configuration déduite, test de portée) et onglet **Statistiques** : activité heure par heure sur 1 à 30 jours, types de paquets, SNR reçu en direct, nombre de sauts pour arriver, récepteurs qui l’entendent le plus.
+- **Journal de bord** (onglet de la fiche détaillée) : plusieurs entrées datées et attribuées, comme un petit fil de notes — date de déploiement, changement de réglage, panne, prochaine étape. Lecture ouverte à tous ; pour écrire, il faut au moins les droits de gestion sur ce nœud (*Réglages › Comptes*). Une entrée déjà écrite ne se modifie jamais : seule sa suppression est possible, par son auteur ou un administrateur.
 
 ## Liaisons
 - **Mesurées** : SNR reçu par les passerelles, voisinage (NeighborInfo), traceroutes. Couleur selon le SNR, période réglable (*Liens 24 h*).
@@ -45,6 +46,7 @@ Dans *Messages*, un clic sur l'origine d'un message (📡 / 🌐) affiche son **
 - **Alertes** : nœud muet, batterie faible, canal saturé, passerelle hors ligne.
 - **Statistiques › Maintenance** : charge radio des relais, autonomie, firmwares, conseils de rôles.
 - **Historique** sur plus d'un an, **rejeu** des 24 dernières heures, **rapport hebdomadaire** (*Outils*).
+- **Courbe de croissance du réseau** (*Statistiques › Historique*) : nombre cumulé de nœuds Meshtastic distincts jamais vus depuis le début — une courbe qui ne redescend jamais (contrairement à « nœuds actifs », qui fluctue selon qui est allumé), utile pour montrer la croissance du réseau à la presse ou à un sponsor.
 - **Santé de la carte** (*Réseau*) : processeur, mémoire, disque, base, MQTT, réactivité.
   - **Gels** : la carte mesure chaque minute son plus long moment sans répondre. Alerte « attention » si elle se
     fige plus de 1,5 s au moins 2 fois en 10 minutes, « critique » au-delà de 5 s d'un coup.
