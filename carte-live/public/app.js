@@ -8714,7 +8714,11 @@ function donutMix(familles, taille = 108) {
 }
 function sectionTraficMix(mix) {
   return `<h3>📊 Répartition du trafic (${mix.total} paquet(s) sur ${mix.heures} h)</h3>
-    <p class="note">Tout ce que la carte a vu sur la période (radio et MQTT confondus), regroupé en 4 familles.</p>
+    <div class="actions-prop">
+      <button class="mini ${!mix.radioSeul ? 'actif' : ''}" data-mix-radio="0">Radio + MQTT</button>
+      <button class="mini ${mix.radioSeul ? 'actif' : ''}" data-mix-radio="1">Radio seule</button>
+    </div>
+    <p class="note">${mix.radioSeul ? 'Paquets réellement captés en radio uniquement (sans ceux réinjectés depuis MQTT), regroupés en 4 familles.' : 'Tout ce que la carte a vu sur la période (radio et MQTT confondus), regroupé en 4 familles.'}</p>
     <div class="trafic-mix">
       ${donutMix(mix.familles)}
       <table class="voisins petit"><tbody>${mix.familles.map((f) => `<tr><td><span class="pastille-leg" style="background:${COULEUR_FAMILLE[f.cle] || 'var(--p-autre)'}"></span> ${esc(f.nom)}</td><td class="num">${f.nb}</td><td class="num">${f.pct} %</td><td><small>${f.details.map((d) => `${esc(d.nom)} ${d.nb}`).join(', ') || '—'}</small></td></tr>`).join('')}</tbody></table>
@@ -8736,6 +8740,7 @@ function sectionFloodHoraire(flood) {
 }
 
 // ---- Contrôle du trafic : nœuds trop bavards et paquets réinjectés depuis MQTT -----------------------
+let mixTraficRadioSeul = false; // choix du filtre Traffic Mix (bouton « Radio seule »), gardé entre les rafraîchissements
 async function ficheTrafic(heures = 24) {
   $('#fiche').hidden = false; etat.selection = null;
   const z = $('#fiche-contenu');
@@ -8744,7 +8749,7 @@ async function ficheTrafic(heures = 24) {
   try {
     [r, mix, flood] = await Promise.all([
       api('/api/trafic/controle?heures=' + heures),
-      api('/api/trafic/mix?heures=' + heures).catch(() => null),
+      api('/api/trafic/mix?heures=' + heures + '&radio=' + (mixTraficRadioSeul ? '1' : '0')).catch(() => null),
       api('/api/trafic/flood-horaire?heures=' + Math.max(heures, 48)).catch(() => null),
     ]);
   } catch (e) { z.innerHTML = `<h2>🚦 Contrôle du trafic</h2><div class="vide">${esc(e.message)}</div>`; return; }
@@ -8777,6 +8782,7 @@ async function ficheTrafic(heures = 24) {
     ${ailleurs.length ? `<details><summary>Hors radio : seulement reçus par le broker (${ailleurs.length})</summary><p class="note">Ces nœuds ne sont pas entendus par les passerelles de la zone : ils chargent la carte et le broker, pas votre canal radio (sauf réinjection, ci-dessus).</p><table class="voisins petit"><tbody>${ailleurs.slice(0, 40).map(ligne).join('')}</tbody></table></details>` : ''}
     <p class="erreur" id="trafic-retour"></p>`;
   z.querySelectorAll('[data-h]').forEach((b) => (b.onclick = () => ficheTrafic(Number(b.dataset.h))));
+  z.querySelectorAll('[data-mix-radio]').forEach((b) => (b.onclick = () => { mixTraficRadioSeul = b.dataset.mixRadio === '1'; ficheTrafic(r.heures); }));
   z.querySelectorAll('[data-noeud]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); const n = etat.noeuds.get(Number(a.dataset.noeud)); if (n) ouvrirFiche(n.num); }));
   const retour = (t) => { $('#trafic-retour').textContent = t; };
   const bc = $('#trafic-corriger');

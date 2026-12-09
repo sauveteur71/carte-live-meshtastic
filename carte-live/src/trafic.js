@@ -43,10 +43,11 @@ function creerControleTrafic({ stockage, config, administration }) {
     reinjectes: db.prepare(`SELECT p.de, p.port, r.relais_num AS injecteur, r.passerelle, r.sauts, COUNT(*) AS nb FROM paquets p JOIN receptions r ON r.paquet = p.rowid
       WHERE p.heure >= ? AND p.via_mqtt = 1 GROUP BY p.de, p.port, r.relais_num, r.passerelle`),
     totalRadio: db.prepare(`SELECT COUNT(DISTINCT p.rowid) AS n FROM paquets p JOIN receptions r ON r.paquet = p.rowid WHERE p.heure >= ? AND r.passerelle IN (SELECT value FROM json_each(?))`),
-    // Traffic Mix (point 3) : comptage brut par type de paquet sur la fenêtre choisie. Volontairement sans filtre
-    // via_mqtt : c'est le mix de tout ce que la carte a vu, radio et MQTT confondus (voir le commentaire dans
-    // melange() plus bas sur ce choix).
+    // Traffic Mix (point 3) : comptage brut par type de paquet sur la fenêtre choisie. Deux variantes, choisies
+    // par l'utilisateur dans l'interface (voir melange() plus bas) : tout ce que la carte a vu (radio + MQTT),
+    // ou radio seule (COALESCE(via_mqtt, 0) = 0, même filtre que couverture-mesuree.js pour « radio pur »).
     melangeParPort: db.prepare(`SELECT port, COUNT(*) AS nb FROM paquets WHERE heure >= ? GROUP BY port`),
+    melangeParPortRadio: db.prepare(`SELECT port, COUNT(*) AS nb FROM paquets WHERE heure >= ? AND COALESCE(via_mqtt, 0) = 0 GROUP BY port`),
     // Flood Stats horaire (point 4) : paquets de diffusion (vers = 0xffffffff) des ports « flood », par heure UTC et par nœud.
     floodParHeure: db.prepare(`SELECT strftime('%Y-%m-%dT%H:00:00Z', heure / 1000, 'unixepoch') AS heureUtc, de, COUNT(*) AS nb
       FROM paquets WHERE heure >= ? AND vers = ? AND port IN ('position', 'nodeinfo', 'voisinage', 'mapreport') GROUP BY heureUtc, de`),
@@ -139,9 +140,11 @@ function creerControleTrafic({ stockage, config, administration }) {
   }
 
   // ---- Traffic Mix (point 3 de la spec) : répartition du trafic par grande famille -----------------------
-  function melange(heures = 24) {
+  // radioSeul : false (par défaut) = tout ce que la carte a vu (radio + MQTT) ; true = radio pure uniquement
+  // (COALESCE(via_mqtt, 0) = 0). Choix laissé à l'utilisateur dans l'interface plutôt que figé dans le code.
+  function melange(heures = 24, radioSeul = false) {
     const depuis = Date.now() - heures * 3600000;
-    const lignes = q.melangeParPort.all(depuis);
+    const lignes = (radioSeul ? q.melangeParPortRadio : q.melangeParPort).all(depuis);
     const total = lignes.reduce((s, l) => s + l.nb, 0);
     const parFamille = new Map();
     for (const f of ORDRE_FAMILLES) parFamille.set(f, { cle: f, nom: NOMS_FAMILLES[f], nb: 0, details: [] });
@@ -153,7 +156,7 @@ function creerControleTrafic({ stockage, config, administration }) {
     const familles = [...parFamille.values()]
       .map((f) => ({ ...f, pct: total ? Math.round((f.nb / total) * 1000) / 10 : 0, details: f.details.sort((a, b) => b.nb - a.nb) }))
       .sort((a, b) => b.nb - a.nb);
-    return { heures, genere: Date.now(), total, familles };
+    return { heures, radioSeul, genere: Date.now(), total, familles };
   }
 
   // ---- Flood Stats horaire (point 4 de la spec) : annonces de diffusion (position/nodeinfo/voisinage/mapreport,

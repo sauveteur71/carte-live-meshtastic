@@ -1602,7 +1602,8 @@ app.get('/api/trafic/controle', (req, res) => {
 // ci-dessus (réservé gestion), même panneau front « Contrôle du trafic ».
 app.get('/api/trafic/mix', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
-  res.set('Cache-Control', 'no-store').json(obtenirControle().melange(Math.min(Math.max(Number(req.query.heures) || 24, 1), 168)));
+  const radioSeul = ['1', 'true'].includes(String(req.query.radio || '').toLowerCase());
+  res.set('Cache-Control', 'no-store').json(obtenirControle().melange(Math.min(Math.max(Number(req.query.heures) || 24, 1), 168), radioSeul));
 });
 app.get('/api/trafic/flood-horaire', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
