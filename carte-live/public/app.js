@@ -2600,9 +2600,66 @@ async function ouvrirGestionBalises() {
   rendre();
   d.showModal();
 }
+// ---- Appel CQ communautaire : un membre lance un appel sur un canal, décompte 10 min, puis journal de QSO -----
+// (réutilise la liste de canaux déjà chargée par chargerBalises/balisesInfo, pas de nouvel appel réseau pour ça).
+let appelCqInfo = null; // { enCours: {canal, canalIndex, debut, auteur, fin} | null, reponses: [...] }
+let appelCqMinuteur = null;
+let appelCqCanalChoisi = '';
+async function chargerAppelCq() {
+  if (!etat.membre) return;
+  try { appelCqInfo = await api('/api/appel-cq'); } catch { return; }
+  rendreAppelCq();
+  clearInterval(appelCqMinuteur);
+  if (appelCqInfo.enCours) appelCqMinuteur = setInterval(() => {
+    if (!appelCqInfo.enCours) return clearInterval(appelCqMinuteur);
+    if (Date.now() >= appelCqInfo.enCours.fin) { clearInterval(appelCqMinuteur); chargerAppelCq(); } else rendreAppelCq();
+  }, 1000);
+}
+function journalQso(reponses) {
+  if (!reponses.length) return '<div class="vide">Aucune réponse pour l’instant…</div>';
+  return `<table class="voisins petit"><tbody>${reponses.slice().reverse().map((r) => `<tr><td>${boutonAuteur(r.num)}</td><td>${heure(r.heure)}</td><td class="num">${r.snr != null ? fmt(r.snr, 1, ' dB') : '—'}</td></tr>`).join('')}</tbody></table>`;
+}
+function rendreAppelCq() {
+  const z = $('#appel-cq');
+  if (!z || !appelCqInfo) return;
+  const c = appelCqInfo.enCours;
+  const canaux = (balisesInfo && balisesInfo.canaux) || [];
+  if (!c && !canaux.length) { z.hidden = true; return; }
+  z.hidden = false;
+  if (c) {
+    const restant = Math.max(0, Math.round((c.fin - Date.now()) / 1000));
+    const mm = String(Math.floor(restant / 60)).padStart(2, '0'), ss = String(restant % 60).padStart(2, '0');
+    z.innerHTML = `<div class="balises-entete"><span class="appel-cq-decompte">⏱ ${mm}:${ss}</span>📻 Appel CQ en cours sur ${esc(c.canal)} (${esc(c.auteur || '?')})</div>
+      ${journalQso(appelCqInfo.reponses)}`;
+    return;
+  }
+  if (!appelCqCanalChoisi || !canaux.some((x) => x.nom === appelCqCanalChoisi)) appelCqCanalChoisi = canaux[0] ? canaux[0].nom : '';
+  z.innerHTML = `<div class="balises-entete">📻 Appel CQ <label>sur <select id="appel-cq-canal" aria-label="Canal de l’appel">${canaux.map((x) => `<option ${x.nom === appelCqCanalChoisi ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}</select></label><button type="button" class="mini" id="appel-cq-lancer">Lancer un appel</button></div>
+    <p class="note">Envoie un appel radio sur ce canal et ouvre une fenêtre de réponse de 10 min : les réponses reçues s’affichent ici au fur et à mesure.</p>
+    ${appelCqInfo.reponses.length ? `<details><summary>Dernier appel : journal de QSO (${appelCqInfo.reponses.length})</summary>${journalQso(appelCqInfo.reponses)}</details>` : ''}
+    <div class="note" id="appel-cq-retour"></div>`;
+  const sel = $('#appel-cq-canal'); if (sel) sel.onchange = (e) => { appelCqCanalChoisi = e.target.value; };
+  const btn = $('#appel-cq-lancer'); if (btn) btn.onclick = lancerAppelCq;
+}
+async function lancerAppelCq() {
+  const canal = ((balisesInfo && balisesInfo.canaux) || []).find((x) => x.nom === appelCqCanalChoisi);
+  const r$ = $('#appel-cq-retour');
+  if (!canal) return;
+  if (!(await confirmer(`Lancer un appel CQ sur ${canal.nom} ? La fenêtre de réponse dure 10 min.`))) return;
+  try {
+    appelCqInfo = await postJson('/api/appel-cq/lancer', { canal: canal.index });
+    rendreAppelCq();
+    clearInterval(appelCqMinuteur);
+    appelCqMinuteur = setInterval(() => {
+      if (!appelCqInfo.enCours) return clearInterval(appelCqMinuteur);
+      if (Date.now() >= appelCqInfo.enCours.fin) { clearInterval(appelCqMinuteur); chargerAppelCq(); } else rendreAppelCq();
+    }, 1000);
+  } catch (e) { if (r$) r$.textContent = '✗ ' + e.message; }
+}
 async function chargerMessages() {
   if (!etat.membre) return;
   chargerBalises();
+  chargerAppelCq();
   // Démonstration : pas de messages en direct par le WebSocket (réservés aux membres) : relecture régulière
   if (etat.demo && !chargerMessages.minuteur) chargerMessages.minuteur = setInterval(() => chargerMessages().catch(() => {}), 60000);
   if (etat.admin && ($('#form-envoi').hidden || !$('#form-envoi').vers.querySelector('option[data-nom]'))) await preparerEnvoi();
@@ -8639,13 +8696,58 @@ function editeurJeuCanaux(zone, jeu, apres) {
   };
 }
 
+// ---- Traffic Mix : répartition du trafic par grande famille (donut SVG, pas de bibliothèque de graphiques) ----
+const COULEUR_FAMILLE = { annonces: 'var(--p-position)', messages: 'var(--p-texte)', telemetrie: 'var(--p-telemetrie)', autre: 'var(--p-autre)' };
+function donutMix(familles, taille = 108) {
+  const total = familles.reduce((s, f) => s + f.nb, 0);
+  if (!total) return '<div class="vide">Aucun paquet sur la période.</div>';
+  const r = taille / 2, rayon = r - 6;
+  let acc = 0;
+  const arcs = familles.filter((f) => f.nb > 0).map((f) => {
+    const a0 = (acc / total) * 2 * Math.PI - Math.PI / 2; acc += f.nb; const a1 = (acc / total) * 2 * Math.PI - Math.PI / 2;
+    const grand = a1 - a0 > Math.PI ? 1 : 0;
+    const x0 = (r + rayon * Math.cos(a0)).toFixed(1), y0 = (r + rayon * Math.sin(a0)).toFixed(1);
+    const x1 = (r + rayon * Math.cos(a1)).toFixed(1), y1 = (r + rayon * Math.sin(a1)).toFixed(1);
+    return `<path d="M${r},${r} L${x0},${y0} A${rayon},${rayon} 0 ${grand} 1 ${x1},${y1} Z" fill="${COULEUR_FAMILLE[f.cle] || 'var(--p-autre)'}"><title>${esc(f.nom)} : ${f.nb} (${f.pct} %)</title></path>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${taille} ${taille}" width="${taille}" height="${taille}" role="img" aria-label="Répartition du trafic par famille">${arcs}<circle cx="${r}" cy="${r}" r="${(rayon * 0.55).toFixed(1)}" fill="var(--surface)"/></svg>`;
+}
+function sectionTraficMix(mix) {
+  return `<h3>📊 Répartition du trafic (${mix.total} paquet(s) sur ${mix.heures} h)</h3>
+    <p class="note">Tout ce que la carte a vu sur la période (radio et MQTT confondus), regroupé en 4 familles.</p>
+    <div class="trafic-mix">
+      ${donutMix(mix.familles)}
+      <table class="voisins petit"><tbody>${mix.familles.map((f) => `<tr><td><span class="pastille-leg" style="background:${COULEUR_FAMILLE[f.cle] || 'var(--p-autre)'}"></span> ${esc(f.nom)}</td><td class="num">${f.nb}</td><td class="num">${f.pct} %</td><td><small>${f.details.map((d) => `${esc(d.nom)} ${d.nb}`).join(', ') || '—'}</small></td></tr>`).join('')}</tbody></table>
+    </div>`;
+}
+
+// ---- Flood Stats horaire : annonces de diffusion (position/nodeinfo/voisinage/mapreport) par heure UTC --------
+function barresFlood(histogramme) {
+  if (!histogramme.length) return '<div class="vide">Aucune diffusion sur la période.</div>';
+  const max = Math.max(1, ...histogramme.map((h) => h.nb));
+  return `<div class="flood-barres" role="img" aria-label="Paquets de diffusion par heure UTC">${histogramme.map((h) => `<div class="flood-barre" style="--h:${Math.max(2, Math.round((h.nb / max) * 100))}%" title="${esc(h.heureUtc.slice(0, 13).replace('T', 'h '))} UTC : ${h.nb} paquet${h.nb > 1 ? 's' : ''}"></div>`).join('')}</div>`;
+}
+function sectionFloodHoraire(flood) {
+  const total = flood.histogramme.reduce((s, h) => s + h.nb, 0);
+  return `<h3>📈 Diffusions par heure (${flood.heures} h, UTC)</h3>
+    <p class="note">Annonces diffusées à tout le maillage (position, infos nœud, voisinage, rapport carte) : ${total} paquet(s). Un pic isolé peut trahir un nœud qui redémarre en boucle.</p>
+    ${barresFlood(flood.histogramme)}
+    ${flood.classement.length ? `<table class="voisins petit"><thead><tr><th>Nœud</th><th class="num">diffusions (${flood.heures} h)</th></tr></thead><tbody>${flood.classement.map((c) => `<tr><td><a href="#" data-noeud="${c.num}">${esc(c.nom)}</a></td><td class="num">${c.nb}</td></tr>`).join('')}</tbody></table>` : ''}`;
+}
+
 // ---- Contrôle du trafic : nœuds trop bavards et paquets réinjectés depuis MQTT -----------------------
 async function ficheTrafic(heures = 24) {
   $('#fiche').hidden = false; etat.selection = null;
   const z = $('#fiche-contenu');
   z.innerHTML = '<h2>🚦 Contrôle du trafic</h2><div class="vide">Analyse…</div>';
-  let r;
-  try { r = await api('/api/trafic/controle?heures=' + heures); } catch (e) { z.innerHTML = `<h2>🚦 Contrôle du trafic</h2><div class="vide">${esc(e.message)}</div>`; return; }
+  let r, mix, flood;
+  try {
+    [r, mix, flood] = await Promise.all([
+      api('/api/trafic/controle?heures=' + heures),
+      api('/api/trafic/mix?heures=' + heures).catch(() => null),
+      api('/api/trafic/flood-horaire?heures=' + Math.max(heures, 48)).catch(() => null),
+    ]);
+  } catch (e) { z.innerHTML = `<h2>🚦 Contrôle du trafic</h2><div class="vide">${esc(e.message)}</div>`; return; }
   const dur = (s) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 360) / 10} h`);
   const LIB = { position: 'positions', telemetrie: 'télémétrie', nodeinfo: 'fiche du nœud' };
   const radio = r.bavards.filter((b) => b.radio), ailleurs = r.bavards.filter((b) => !b.radio);
@@ -8667,6 +8769,8 @@ async function ficheTrafic(heures = 24) {
     <p class="note">Paquets venus d’internet (drapeau « via MQTT ») puis émis en radio par une passerelle dont le canal a la <b>descente MQTT</b> activée : ${ri.total} paquet(s)${ri.partPct != null ? `, soit ${fmt(ri.partPct, 1)} % du trafic radio capté` : ''}.</p>
     ${ri.injecteurs.length ? `<table class="voisins petit"><thead><tr><th>Passerelle qui réinjecte</th><th class="num">paquets</th><th class="num">émetteurs</th><th>types</th></tr></thead><tbody>${ri.injecteurs.map((x) => `<tr><td>${x.num != null ? `<a href="#" data-noeud="${x.num}">${esc(x.nom)}</a>` : esc(x.nom)}</td><td class="num">${x.nb}</td><td class="num">${x.origines}</td><td>${esc(Object.entries(x.ports).map(([k, v]) => `${k} ${v}`).join(', '))}</td></tr>`).join('')}</tbody></table>
       <p class="note">À faire sur ces passerelles : couper la <b>descente MQTT</b> (downlink) sur le canal public, ou ne la garder que sur un canal privé. Sur les relais, « Ignorer MQTT » leur fait refuser de relayer ce qui vient d’internet.</p>` : '<div class="vide">Aucune réinjection constatée. 👍</div>'}
+    ${mix ? sectionTraficMix(mix) : '<p class="note">Répartition du trafic : indisponible pour l’instant.</p>'}
+    ${flood ? sectionFloodHoraire(flood) : '<p class="note">Diffusions par heure : indisponible pour l’instant.</p>'}
     <h3>« Ignorer MQTT » sur les relais</h3>
     <p class="note">Réglage LoRa du firmware : le nœud ne relaie plus les paquets arrivés par MQTT. Conseillé sur tous les ROUTER / ROUTER_LATE.</p>
     <div class="actions-prop"><button id="trafic-ignorer">Activer « Ignorer MQTT » sur les relais programmables…</button></div>

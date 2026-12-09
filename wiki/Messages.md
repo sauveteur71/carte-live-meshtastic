@@ -95,6 +95,19 @@ courts tout prêts, à envoyer en un clic sur un canal, sans ouvrir le clavier.
 - Une balise cochée **« Alerte »** part avec le marqueur 🆘 devant le texte (voir ci-dessous) : à réserver aux
   messages qui demandent vraiment une réaction (évacuation, secours, danger), pas à un message d'information.
 
+## 📻 Appel CQ communautaire
+Un appel radio groupé, pour vérifier qui écoute un canal et recueillir les réponses dans un journal de QSO.
+
+- **Onglet Messages, bloc « 📻 Appel CQ »** (tout compte connecté) : choisissez le canal, cliquez **Lancer un
+  appel**. La carte envoie « 📻 Appel CQ lancé par … — répondez sur ce canal » et ouvre une **fenêtre de réponse
+  de 10 minutes**, avec un décompte.
+- Pendant la fenêtre, chaque réponse texte reçue sur ce canal (nœud, heure, SNR s'il est connu) s'ajoute au
+  **journal de QSO** en direct. Une fois la fenêtre close, le journal reste affiché jusqu'au prochain appel.
+- **Un seul appel actif à la fois pour toute la carte** (pas un par canal) : tant qu'une fenêtre est ouverte, il
+  faut attendre qu'elle se termine avant d'en relancer un — le canal radio a un duty cycle réglementé, mieux vaut
+  ne jamais faire se chevaucher deux appels.
+- Même garde-fou anti-réflexe que les messages-balises ci-dessus (15 s entre deux envois par compte).
+
 ## 🆘 Messages d'alerte remontés en priorité
 Un message reconnu comme une alerte remonte en tête de la liste des messages et dans un bandeau toujours visible
 en haut de l'onglet *Messages*, **quel que soit son canal d'origine** : une alerte reçue sur un canal que vous ne

@@ -532,6 +532,12 @@ svg.profil .curseur-profil text.mauvais { fill: #ff8a95; }
 .pastille-leg.mt.traceur { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .pastille-leg.mt.inconnu { border-radius: 2px; }
 .pilule { border: 1px solid var(--bord); background: transparent; color: var(--doux); border-radius: 99px; padding: 2px 10px; font-size: 12px; cursor: pointer; min-width: 62px; }
+/* Traffic Mix (donut) et Flood Stats horaire (histogramme) : panneau « Contrôle du trafic » */
+.trafic-mix { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.trafic-mix svg { flex: none; }
+.trafic-mix table { flex: 1; min-width: 200px; }
+.flood-barres { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin: 6px 0; }
+.flood-barre { flex: 1; min-width: 2px; height: var(--h, 2%); background: var(--p-position); border-radius: 2px 2px 0 0; }
 .pilule.on { background: rgba(34,197,94,.15); border-color: rgba(34,197,94,.55); color: #86efac; }
 .pilule.seul { min-width: 0; padding: 2px 8px; }
 .pilule.seul.on { background: rgba(62,230,196,.15); border-color: var(--accent); color: var(--accent); }
@@ -2018,6 +2024,7 @@ body.theme-clair .avertissement-sites a { color: #0b6b5a; }
 .balises-entete label { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; color: var(--doux); }
 .balises-entete select { font-size: 12px; }
 .balises-grille { display: flex; flex-wrap: wrap; gap: 6px; }
+.appel-cq-decompte { font-variant-numeric: tabular-nums; color: var(--attention); font-weight: 700; margin-left: auto; }
 .balise { display: flex; align-items: center; gap: 6px; padding: 7px 10px; min-height: 40px; border-radius: 8px; border: 1px solid var(--bord); background: rgba(255,255,255,.04); color: var(--texte); cursor: pointer; font-size: 12.5px; text-align: left; }
 .balise:hover:not(:disabled) { background: rgba(255,255,255,.1); }
 .balise:disabled { opacity: .5; cursor: not-allowed; }

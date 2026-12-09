@@ -213,7 +213,7 @@ app.use((req, res, next) => {
 const DEMO_LECTURE = [
   /^\/api\/messages(\/\d+\/parcours|\/recherche)?$/, /^\/api\/mc\/messages$/, /^\/api\/trames\/\d+$/, /^\/api\/paquets$/,
   /^\/api\/admin-noeuds(\/(modeles|favoris|firmware|conformite-auto|v28|taches\/[\w-]+|lecture\/\d+(\/detail)?))?$/,
-  /^\/api\/lorawan(\/[\w:.-]+)?$/, /^\/api\/trafic\/controle$/, /^\/api\/noeuds-nouveaux$/, /^\/api\/installations$/, /^\/api\/responsables$/,
+  /^\/api\/lorawan(\/[\w:.-]+)?$/, /^\/api\/trafic\/(controle|mix|flood-horaire)$/, /^\/api\/noeuds-nouveaux$/, /^\/api\/installations$/, /^\/api\/responsables$/,
   /^\/api\/mc\/(admin(\/modeles|\/taches\/[\w-]+)?|maintenance|audit\/(regions|collisions)|noeuds\/[0-9A-Fa-f]{64}\/chemin|capteurs\/[0-9A-Fa-f]{64}|companion\/(stats|telemetrie|decouverte))$/,
   /^\/api\/(sante-carte|reglages|diagnostic|alertes-officielles|passerelle|signalements|releves|ecoutes|fond-hors-ligne|balises)$/,
   /^\/api\/maintenance\/[\w-]+$/, /^\/api\/envoi$/, /^\/api\/equipes$/, /^\/api\/firmware\/(info|modules)$/, /^\/api\/radio\/modules$/, /^\/rapport$/,
@@ -1597,6 +1597,16 @@ const obtenirControle = () => controleTrafic || (controleTrafic = require('./tra
 app.get('/api/trafic/controle', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
   res.set('Cache-Control', 'no-store').json(obtenirControle().analyser(Math.min(Math.max(Number(req.query.heures) || 24, 1), 168)));
+});
+// Traffic Mix (répartition par famille) et Flood Stats horaire : mêmes réglages d'accès que /api/trafic/controle
+// ci-dessus (réservé gestion), même panneau front « Contrôle du trafic ».
+app.get('/api/trafic/mix', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  res.set('Cache-Control', 'no-store').json(obtenirControle().melange(Math.min(Math.max(Number(req.query.heures) || 24, 1), 168)));
+});
+app.get('/api/trafic/flood-horaire', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  res.set('Cache-Control', 'no-store').json(obtenirControle().floodHoraire(Math.min(Math.max(Number(req.query.heures) || 48, 1), 168)));
 });
 // Corrige les nœuds administrables : intervalles de position / télémétrie / fiche, ou « Ignorer MQTT » sur les relais
 app.post('/api/trafic/corriger', (req, res) => {
@@ -3939,6 +3949,7 @@ function versSections(evt) {
       if (/^Pager ACK/i.test(evt.texte)) { try { signalements.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Signalements]', e.message); } }
       try { equipes.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Équipes]', e.message); }
       try { adrasec.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[ADRASEC]', e.message); }
+      try { appelCq.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Appel CQ]', e.message); }
     }
   }
   crisePaquet(evt);
@@ -4774,6 +4785,23 @@ app.put('/api/jeux-canaux/carte', (req, res) => {
 });
 app.get('/api/adrasec/canaux', routeAdrasec((req, b, u, G) => ({ ...jeuxCanaux.vue('adrasec:' + G.g.code, G.estResponsable(u)), modifiable: G.estResponsable(u) })));
 app.put('/api/adrasec/canaux', routeAdrasec((req, b, u, G) => jeuxCanaux.definir('adrasec:' + G.g.code, b.canaux, nomCompte(u)), { admin: true }));
+
+// ---- Appel CQ communautaire : un membre connecté lance un appel sur un canal, la carte envoie le message (réutilise
+// administration.envoyerTexte) et range au vol les réponses dans un journal de QSO (voir appel-cq.js). Mêmes
+// réglages d'accès que /api/jeux-canaux ci-dessus (routeCompte : tout compte connecté).
+const appelCq = require('./appel-cq').creerAppelCq({ config, administration, journal });
+app.get('/api/appel-cq', routeCompte(() => appelCq.etat()));
+app.post('/api/appel-cq/lancer', routeCompte((req, b, u) => {
+  // Même garde-fou anti-réflexe que les messages-balises (ENVOI_BALISE_COOLDOWN_MS / derniereBalisePar, plus bas
+  // dans ce fichier) : réutilisé tel quel, pas recréé. Le vrai garde-fou contre la saturation du canal est la
+  // règle « un seul appel actif à la fois », déjà appliquée dans appel-cq.js.
+  const derniere = derniereBalisePar.get(u.identifiant) || 0;
+  if (Date.now() - derniere < ENVOI_BALISE_COOLDOWN_MS) throw new Error(`Attendez ${Math.ceil((ENVOI_BALISE_COOLDOWN_MS - (Date.now() - derniere)) / 1000)} s avant un nouvel envoi (évite de saturer le canal radio)`);
+  const r = appelCq.lancer({ canal: b.canal, auteur: nomCompte(u) });
+  derniereBalisePar.set(u.identifiant, Date.now());
+  setTimeout(() => diffuser({ genre: 'statut' }), 500);
+  return r;
+}));
 // Portées qu'un compte a le droit d'écrire sur sa radio
 function porteesPermises(u) {
   const l = ['carte'];
