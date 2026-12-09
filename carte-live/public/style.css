@@ -521,6 +521,10 @@ svg.profil .curseur-profil text.mauvais { fill: #ff8a95; }
 .leg-ligne { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 .leg-nom { flex: 1; color: var(--texte); font-size: 12px; }
 .leg-nom small { color: var(--tres-doux); margin-left: 4px; }
+/* Légende Good/Weak/Fringe de la couverture mesurée hexagonale (voir couvertureMesuree() dans app.js) */
+.legende-hex { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 6px 0; font-size: 12px; color: var(--texte); }
+.legende-hex span { display: inline-flex; align-items: center; gap: 5px; }
+.legende-hex i { width: 13px; height: 13px; border-radius: 3px; flex: none; }
 .pastille-leg { width: 14px; height: 14px; border-radius: 50%; flex: none; }
 .pastille-leg.chaleur { border-radius: 4px; width: 22px; height: 10px; background: linear-gradient(90deg, #ffd23b, #ff8a3b, #ff3b3b); }
 .pastille-leg.anneau { border: 2.5px solid #22c55e; background: transparent; width: 11px; height: 11px; }

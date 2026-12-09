@@ -61,6 +61,8 @@ Fiche d'un nœud, onglet **Voisins**, rubrique **Pour le joindre** : par quelle 
 
 Fiche d'un nœud, onglet **Informations** : **👤 Responsable**, la personne qui répond du nœud (un compte de la carte ou un nom libre, avec un contact). Visible des membres connectés seulement, le contact des gestionnaires seulement ; modifiable par qui peut gérer le nœud. Un administrateur peut en même temps donner au compte le droit de régler ce nœud (il entre dans son secteur). Le responsable s'affiche aussi dans la liste des membres de chaque équipe.
 
+**📻 Revendiquer un nœud sans responsable** : tout membre connecté peut se déclarer responsable d'un nœud qui n'en a pas encore, par preuve radio. La carte affiche un code à usage unique (valable 20 min) ; il suffit d'envoyer ce code en message texte **depuis le nœud lui-même**. La carte ne vérifie jamais le contenu d'un message seul : c'est l'expéditeur radio réel du paquet qui doit correspondre au nœud revendiqué, pour qu'un tiers ne puisse pas s'approprier un nœud en rejouant ou en imitant un message. Une fois confirmé, un badge **📻 preuve radio** reste affiché à côté du nom du responsable.
+
 ## Mode terrain et application
 *Outils › Mode terrain* : relevés GPS avec mesure radio et photo, même sans réseau. La carte s'installe comme une application (« Ajouter à l'écran d'accueil », HTTPS requis).
 

@@ -474,7 +474,7 @@ app.get('/api/installations', (req, res) => {
   res.json(Object.fromEntries(Object.keys(t).map((k) => [k, installations.lire(k, admin)])));
 });
 
-// Couverture mesurée : mesures réelles (position de l'émetteur, passerelle qui reçoit, SNR), par cellule de 500 m
+// Couverture mesurée : mesures réelles (position de l'émetteur, passerelle qui reçoit, SNR), par cellule hexagonale (≈ 300 m de rayon)
 let couvMesuree = null;
 const mesures = () => couvMesuree || (couvMesuree = creerCouvertureMesuree(stockage));
 app.get('/api/couverture-mesuree', (req, res) => {
@@ -1609,6 +1609,20 @@ app.get('/api/trafic/flood-horaire', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
   res.set('Cache-Control', 'no-store').json(obtenirControle().floodHoraire(Math.min(Math.max(Number(req.query.heures) || 48, 1), 168)));
 });
+// ---- Score de contribution par nœud (spec « 8 fonctionnalités meshrank.net », point 1) : combien de paquets
+// d'AUTRES nœuds un nœud a réellement relayés, et pour combien de pairs distincts — voir contribution.js pour le
+// détail du calcul et ses limites (estimation, pas une certitude). Réservé aux membres connectés, comme le reste
+// des données de diagnostic réseau (détail d'un nœud, liens…), pas seulement à la gestion comme « Contrôle du trafic ».
+const contribution = require('./contribution').creerContribution({ stockage, config, journal });
+app.get('/api/contribution', (req, res) => {
+  if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  res.set('Cache-Control', 'no-store').json(contribution.classement(req.query.jours, Math.min(Math.max(Number(req.query.limite) || 30, 1), 100)));
+});
+app.get('/api/contribution/:num', (req, res) => {
+  if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  const r = contribution.pourNoeud(Number(req.params.num) >>> 0, req.query.jours);
+  res.set('Cache-Control', 'no-store').json(r || { jours: Math.min(Math.max(Number(req.query.jours) || 7, 1), 30), paquetsRelayesParJour: 0, pairsDistinctsApprox: 0 });
+});
 // Corrige les nœuds administrables : intervalles de position / télémétrie / fiche, ou « Ignorer MQTT » sur les relais
 app.post('/api/trafic/corriger', (req, res) => {
   const u = utilisateur(req);
@@ -2060,6 +2074,8 @@ app.post('/api/noeuds/:num/responsable', (req, res) => {
     res.json({ ok: true, responsable: r });
   } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
+// Revendication de propriété d'un nœud par preuve radio : voir le bloc de routes près d'Appel CQ, plus bas dans ce
+// fichier (après la définition de routeCompte), pour la création de revendication.js et ses routes.
 
 // « Pour le joindre » : par quelle station la carte peut atteindre ce nœud, et dans quel sens la liaison est prouvée.
 // Une liaison a → b signifie « b a entendu a ». Entendre un nœud ne prouve pas qu'il nous entend : le retour n'est
@@ -3951,6 +3967,7 @@ function versSections(evt) {
       try { equipes.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Équipes]', e.message); }
       try { adrasec.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[ADRASEC]', e.message); }
       try { appelCq.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Appel CQ]', e.message); }
+      try { revendication.texteRecu(evt); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Revendication]', e.message); }
     }
   }
   crisePaquet(evt);
@@ -4803,6 +4820,18 @@ app.post('/api/appel-cq/lancer', routeCompte((req, b, u) => {
   setTimeout(() => diffuser({ genre: 'statut' }), 500);
   return r;
 }));
+
+// ---- Revendication de propriété d'un nœud par preuve radio (spec point 7, version simplifiée) : un membre
+// connecté (pas forcément déjà gestionnaire de ce nœud) demande un code, l'envoie depuis CE nœud, la carte vérifie
+// l'émetteur réel du paquet reçu (pas seulement le contenu du texte) avant d'associer son nom/indicatif au nœud
+// dans noeuds-responsables.json — voir revendication.js. Mêmes réglages d'accès que /api/appel-cq ci-dessus
+// (routeCompte : tout compte connecté), pas de garde-fou de débit supplémentaire : un seul code actif par nœud à
+// la fois suffit déjà à empêcher un abus (voir revendication.js, MAX_ACTIFS pour la limite globale en mémoire).
+const revendication = require('./revendication').creerRevendication({ responsables, journal, notifier: () => diffuser({ genre: 'responsables' }) });
+app.post('/api/noeuds/:num/revendiquer', routeCompte((req, b, u) => revendication.demarrer(Number(req.params.num) >>> 0, b, { auteur: nomCompte(u) })));
+app.get('/api/noeuds/:num/revendiquer', routeCompte((req) => revendication.etat(Number(req.params.num) >>> 0)));
+app.delete('/api/noeuds/:num/revendiquer', routeCompte((req) => { revendication.annuler(Number(req.params.num) >>> 0); return { ok: true }; }));
+
 // Portées qu'un compte a le droit d'écrire sur sa radio
 function porteesPermises(u) {
   const l = ['carte'];

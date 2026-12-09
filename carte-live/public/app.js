@@ -416,6 +416,10 @@ function initCarte() {
   carte.createPane('traces').style.zIndex = 420;
   carte.createPane('couverture').style.zIndex = 405;
   carte.createPane('sommets').style.zIndex = 450;
+  // Rendu canvas (pas SVG) pour la couverture mesurée : beaucoup de polygones hexagonaux sur une grosse zone,
+  // un rendu DOM par cellule (SVG, défaut de Leaflet) devient lent sur mobile (règle du projet : canvas pour les
+  // couches à beaucoup de nœuds/polygones).
+  etat.rendererCouverture = L.canvas({ pane: 'couverture' });
   etat.coucheLiens = L.layerGroup().addTo(carte);
   carte.on('zoomend', () => document.body.classList.toggle('zoom-proche', carte.getZoom() >= 11));
   document.body.classList.toggle('zoom-proche', carte.getZoom() >= 11);
@@ -3166,10 +3170,62 @@ function blocResponsable(num) {
   if (!etat.membre) return '';
   const r = (etat.responsables || {})[String(num >>> 0)];
   const peut = gerable(num);
-  if (!r && !peut) return '';
-  return `<div class="responsable-noeud" id="bloc-responsable" data-num="${num >>> 0}">👤 ${r ? `Responsable : <b>${esc(r.personne || r.compte || '?')}</b>${r.compte && r.personne && r.personne !== r.compte ? ` <small>compte ${esc(r.compte)}</small>` : ''}${r.contact ? ` · <span>${esc(r.contact)}</span>` : ''}` : '<span class="note">Aucun responsable désigné</span>'}
-    ${peut ? `<button type="button" class="mini" data-resp="${num >>> 0}">${r ? '✏️ Modifier' : 'Désigner'}</button>` : ''}</div>`;
+  // Revendication par preuve radio (spec point 7) : proposée à tout membre connecté tant que personne n'a été
+  // désigné responsable — pas besoin d'être déjà gestionnaire de ce nœud pour la lancer, c'est tout l'intérêt.
+  return `<div class="responsable-noeud" id="bloc-responsable" data-num="${num >>> 0}">👤 ${r ? `Responsable : <b>${esc(r.personne || r.compte || '?')}</b>${r.compte && r.personne && r.personne !== r.compte ? ` <small>compte ${esc(r.compte)}</small>` : ''}${r.contact ? ` · <span>${esc(r.contact)}</span>` : ''}${r.preuve ? ' <span class="badge ok" title="Associé après vérification que ce nœud a bien envoyé un code depuis sa propre radio, pas depuis un autre module">📻 preuve radio</span>' : ''}` : '<span class="note">Aucun responsable désigné</span>'}
+    ${peut ? `<button type="button" class="mini" data-resp="${num >>> 0}">${r ? '✏️ Modifier' : 'Désigner'}</button>` : ''}
+    ${!r ? `<button type="button" class="mini" data-revendiquer="${num >>> 0}" title="Prouver que ce nœud est le vôtre en envoyant un code depuis sa propre radio">📻 Revendiquer</button>` : ''}</div>`;
 }
+// Revendication de propriété d'un nœud par preuve radio (spec point 7, version simplifiée) : voir src/revendication.js.
+// Sécurité : le code n'a de valeur QUE s'il est renvoyé par le nœud lui-même (vérifié côté serveur sur evt.de,
+// jamais sur le seul contenu du message) — l'écran ci-dessous le rappelle, un membre ne doit jamais faire envoyer
+// le code par un autre nœud « pour tester ».
+let minuterieRevendication = null;
+async function dlgRevendiquer(num) {
+  let d = document.getElementById('dlg-revendiquer');
+  if (!d) { d = document.createElement('dialog'); d.id = 'dlg-revendiquer'; document.body.appendChild(d); }
+  const n = etat.noeuds.get(num >>> 0) || {};
+  const fermer = () => { clearInterval(minuterieRevendication); minuterieRevendication = null; d.close(); };
+  const rendreDemande = () => {
+    d.innerHTML = `<button class="fermer" type="button" data-fermer title="Fermer">×</button><h3>📻 Revendiquer ${esc(n.nomLong || n.nomCourt || '!' + (num >>> 0).toString(16))}</h3>
+      <p class="note">Prouvez que ce nœud est le vôtre : la carte génère un code, vous l’envoyez en message texte depuis ce nœud (n’importe quel canal qu’elle déchiffre), elle vérifie que le paquet reçu vient bien de lui.</p>
+      <div class="parametres">
+        <label>Nom ou indicatif <input name="pseudo" maxlength="60" placeholder="ex. F4XYZ"></label>
+        <label class="ligne-entiere">Contact (facultatif, visible des gestionnaires seulement) <input name="contact" maxlength="120"></label>
+      </div>
+      <div class="actions-prop"><button type="button" class="principal" data-demarrer>Obtenir un code</button></div><p class="erreur" data-retour></p>`;
+    d.querySelector('[data-fermer]').onclick = fermer;
+    d.querySelector('[data-demarrer]').onclick = async () => {
+      const pseudo = d.querySelector('[name=pseudo]').value.trim();
+      if (!pseudo) { d.querySelector('[data-retour]').textContent = 'Indiquez un nom ou un indicatif.'; return; }
+      const contact = d.querySelector('[name=contact]').value.trim();
+      try { const r = await postJson(`/api/noeuds/${num}/revendiquer`, { pseudo, contact }); rendreAttente(r); }
+      catch (e) { d.querySelector('[data-retour]').textContent = e.message; }
+    };
+  };
+  const rendreAttente = (r) => {
+    clearInterval(minuterieRevendication);
+    const restant = () => Math.max(0, Math.round((r.expire - Date.now()) / 1000));
+    d.innerHTML = `<button class="fermer" type="button" data-fermer title="Fermer">×</button><h3>📻 Code de revendication</h3>
+      <p>Depuis <b>${esc(n.nomLong || n.nomCourt || '!' + (num >>> 0).toString(16))}</b>, envoyez ce message texte sur un canal que la carte déchiffre :</p>
+      <p class="ident" style="font-size:1.6em;letter-spacing:0.15em;text-align:center">${esc(r.code)}</p>
+      <p class="note">Expire dans <span data-restant>${restant()}</span> s. La carte vérifie que le paquet reçu vient bien de ce nœud (pas d’un autre qui aurait simplement entendu le code) : n’envoyez le code que depuis ce module.</p>
+      <div class="actions-prop"><button type="button" data-annuler>Annuler</button></div><p class="erreur" data-retour></p>`;
+    d.querySelector('[data-fermer]').onclick = fermer;
+    d.querySelector('[data-annuler]').onclick = async () => { try { await api(`/api/noeuds/${num}/revendiquer`, { method: 'DELETE' }); } catch { /* ignoré */ } fermer(); };
+    minuterieRevendication = setInterval(async () => {
+      const sp = d.querySelector('[data-restant]');
+      if (sp) sp.textContent = restant();
+      let e;
+      try { e = await api(`/api/noeuds/${num}/revendiquer`); } catch { return; }
+      if (e.confirme) { clearInterval(minuterieRevendication); fermer(); await chargerResponsables(); annonce('✔ Nœud revendiqué : responsable enregistré'); return; }
+      if (!e.enCours || restant() <= 0) { clearInterval(minuterieRevendication); const rt = d.querySelector('[data-retour]'); if (rt) rt.textContent = 'Délai dépassé : relancez une revendication.'; }
+    }, 3000);
+  };
+  rendreDemande();
+  d.showModal();
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-revendiquer]'); if (b) { e.preventDefault(); dlgRevendiquer(Number(b.dataset.revendiquer)); } });
 async function dlgResponsable(num) {
   const r = (etat.responsables || {})[String(num >>> 0)] || {};
   let cpt = [];
@@ -3272,6 +3328,7 @@ async function ouvrirFiche(num) {
       ${n.materiel ? `<span class="badge">${esc(n.materiel)}</span>` : ''}
       ${n.licencie ? `<span class="badge licencie" title="Mode licencié (radioamateur) : messages non chiffrés, identifié par son indicatif. Ce nœud ne lit pas les canaux chiffrés du réseau.">📻 Radioamateur${n.nomLong ? ' · <span translate="no">' + esc(n.nomLong) + '</span>' : ''}</span>` : ''}
       ${badgeAutonomie(d.autonomie)}
+      <span id="badge-contribution"></span>
     </div>
     <nav class="onglets-fiche">
       <button data-of="infos" class="actif">Informations</button><button data-of="telem">Télémétries</button><button data-of="voisins">Voisins</button><button data-of="config">Configuration</button>${etat.membre ? `<button data-of="install">Installation${d.installation ? ' ✓' : ''}</button>` : ''}<button data-of="journal">Journal de bord${d.journal && d.journal.length ? ` (${d.journal.length})` : ''}</button><button data-of="stats">Statistiques</button><button data-of="trames">Trames</button>
@@ -3341,6 +3398,7 @@ async function ouvrirFiche(num) {
   brancherInstallation(n, d.installation);
   brancherJournal(n);
   chargerEntenduPar(n);
+  chargerContribution(n);
   $('#fiche-contenu').querySelectorAll('[data-qr-reglages]').forEach((b) => (b.onclick = () => ouvrirQr(n)));
 
   const centrer = $('#centrer');
@@ -4238,12 +4296,25 @@ async function couvertureMesuree(jours, noeud) {
   const cellules = etat.zone ? toutes.filter((c) => dansZone(c)) : toutes;
   const horsZone = toutes.length - cellules.length;
   const directes = cellules.filter((c) => c.direct).length, viaRelais = cellules.length - directes;
-  const surface = Math.round(cellules.reduce((t, c) => t + c.dLat * 111.32 * c.dLon * 111.32 * Math.cos((c.lat * Math.PI) / 180), 0));
+  const rayonM = r.rayonM || 300;
+  const surfaceHexKm2 = ((3 * Math.sqrt(3)) / 2) * rayonM * rayonM / 1e6;
+  const surface = Math.round(cellules.length * surfaceHexKm2);
+  // Dégradé temporel (point 2 de la spec) : pleine opacité sous 24 h, dégradée jusqu'à une opacité plancher à la
+  // limite de la période choisie ; une mesure d'il y a 7 jours ne doit plus avoir le même poids visuel qu'une
+  // mesure de la dernière heure. Calculé ici, côté front : aucun changement serveur nécessaire pour ce point.
+  const maintenant = Date.now();
+  const limiteDecroissance = Math.max(jours * 86400000, 48 * 3600000);
+  const facteurAge = (dernier) => {
+    const age = maintenant - dernier;
+    if (age <= 24 * 3600000) return 1;
+    return Math.max(0.2, 1 - (age - 24 * 3600000) / limiteDecroissance);
+  };
   const g = L.layerGroup();
   for (const c of cellules) {
-    const b = [[c.lat - c.dLat / 2, c.lon - c.dLon / 2], [c.lat + c.dLat / 2, c.lon + c.dLon / 2]];
     const coul = c.direct ? couleurSnr(c.snrMax) : '#8fa3b8';
-    L.rectangle(b, { color: coul, weight: 0.6, fillColor: coul, fillOpacity: c.direct ? 0.5 : 0.25, pane: 'couverture' })
+    const f = facteurAge(c.dernier);
+    const opaciteBase = c.direct ? 0.55 : 0.3;
+    L.polygon(c.sommets, { renderer: etat.rendererCouverture, color: coul, weight: 0.6, fillColor: coul, fillOpacity: opaciteBase * f, opacity: Math.max(0.5, f), pane: 'couverture' })
       .bindTooltip(`<b>${c.direct ? 'Reçu en direct' : 'Reçu via des relais seulement'}</b> · ${c.n} mesure${c.n > 1 ? 's' : ''}<br>${c.passerelles.map((p) => `${esc(p.nom)}${p.snr != null ? ' : ' + fmt(p.snr, 1, ' dB') : ''}`).join('<br>')}${c.passerelles.length ? '<br>' : ''}<small>émetteur${c.emetteurs.length > 1 ? 's' : ''} : ${esc(c.emetteurs.join(', '))} · ${ilYa(c.dernier)}</small>`, { className: 'info', sticky: true }).addTo(g);
   }
   g.addTo(carte);
@@ -4258,9 +4329,10 @@ async function couvertureMesuree(jours, noeud) {
       <div class="mesure"><span>Via relais seulement</span><b>${viaRelais}</b></div>
       <div class="mesure"><span>Surface mesurée</span><b>≈ ${surface} km²</b></div>
     </div>
-    ${horsZone ? `<p class="note">${horsZone} carré(s) hors de la zone affichée (${esc($('#sel-zone') ? $('#sel-zone').selectedOptions[0].textContent : 'zone')}) ne sont pas montrés : choisissez « France » dans le sélecteur de zone pour tout voir.</p>` : ''}
+    ${horsZone ? `<p class="note">${horsZone} hexagone(s) hors de la zone affichée (${esc($('#sel-zone') ? $('#sel-zone').selectedOptions[0].textContent : 'zone')}) ne sont pas montrés : choisissez « France » dans le sélecteur de zone pour tout voir.</p>` : ''}
     <div class="parametres compact"><label>Période <select id="mes-jours">${[1, 3, 7, 14, 30].map((j) => `<option value="${j}" ${j === jours ? 'selected' : ''}>${j} jour${j > 1 ? 's' : ''}</option>`).join('')}</select></label>${noeud != null ? '<button id="mes-tous">Tous les nœuds</button>' : ''}</div>
-    <p class="note">Chaque carré de 500 m est un endroit d’où un nœud a réellement été reçu. Couleur = meilleur SNR reçu en direct par une passerelle (vert excellent → rouge limite) ; gris = reçu seulement grâce à des relais. Les nœuds dont la position est volontairement floutée et les messages passés par internet sont écartés.</p>
+    <div class="legende-hex" role="img" aria-label="Légende SNR"><span><i style="background:#3ee6c4"></i> Good</span><span><i style="background:#f4d35e"></i> Weak</span><span><i style="background:#ff5c6c"></i> Fringe</span><span><i style="background:#8fa3b8"></i> Via relais</span></div>
+    <p class="note">Chaque hexagone (≈ ${rayonM} m de rayon) est un endroit d’où un nœud a réellement été reçu. Couleur = meilleur SNR reçu en direct par une passerelle (Good = marge confortable, Weak = correct, Fringe = à la limite de la portée) ; gris = reçu seulement grâce à des relais. Plus un hexagone est pâle, plus la dernière mesure qu’il contient est ancienne. Les nœuds dont la position est volontairement floutée et les messages passés par internet sont écartés.</p>
     ${cal && cal.liaisons != null ? `<p class="note">Le modèle de relief est recalé sur <b>${cal.liaisons}</b> liaisons mesurées (dont les relevés des nœuds mobiles) : pertes d’environnement retenues ${cal.perteEnvironnementDb != null ? cal.perteEnvironnementDb + ' dB' : 'par défaut'}${cal.ecartMedianDb != null ? `, écart médian modèle − mesure ${fmt(cal.ecartMedianDb, 1, ' dB')}` : ''}.</p>` : ''}
     <details class="aide-cle"><summary>Faire un relevé de terrain</summary>
       <ol class="note">
@@ -5981,6 +6053,18 @@ async function chargerEntenduPar(n) {
       <td class="nowrap"><a href="#" data-trame="${g.derniereTrame}" title="Voir la trame">🔎</a> <a href="#" data-signal="${n.num}:${g.passerelle}" title="Comparer les signaux">📈</a></td></tr>`).join('')}</tbody></table>`
     : '<div class="vide">Aucune passerelle ne l’a entendu sur la période.</div>';
   brancherLiensTrames(z);
+}
+
+// Score de contribution (spec « 8 fonctionnalités meshrank.net », point 1) : combien de paquets d'AUTRES nœuds
+// ce nœud a réellement relayés, voir src/contribution.js. Chargé à part (comme chargerEntenduPar) pour ne pas
+// ralentir l'ouverture de la fiche ; silencieux si indisponible (visiteur public, ou nœud jamais vu comme relais).
+async function chargerContribution(n) {
+  const z = $('#badge-contribution');
+  if (!z || !etat.membre) return;
+  let r;
+  try { r = await api(`/api/contribution/${n.num}?jours=7`); } catch { return; }
+  if (!r || !r.paquetsRelayesParJour) return;
+  z.outerHTML = `<span class="badge" id="badge-contribution" title="Estimation (dernier octet du numéro de relais, désambiguïsé par position) : ne jamais prendre comme une mesure exacte. ${fmt(r.paquetsRelayesParJour, 1)} paquet(s)/j relayés pour d’autres nœuds, ${r.pairsDistinctsApprox} pair(s) distinct(s) sur ${r.jours} j.">🔁 relais utile · ${fmt(r.paquetsRelayesParJour, 1)}/j · ${r.pairsDistinctsApprox} pair${r.pairsDistinctsApprox > 1 ? 's' : ''}</span>`;
 }
 
 // ---- Gestion des nœuds par LoRa (admin) ------------------------------------------------------
@@ -8739,18 +8823,29 @@ function sectionFloodHoraire(flood) {
     ${flood.classement.length ? `<table class="voisins petit"><thead><tr><th>Nœud</th><th class="num">diffusions (${flood.heures} h)</th></tr></thead><tbody>${flood.classement.map((c) => `<tr><td><a href="#" data-noeud="${c.num}">${esc(c.nom)}</a></td><td class="num">${c.nb}</td></tr>`).join('')}</tbody></table>` : ''}`;
 }
 
+// ---- Score de contribution par nœud (spec « 8 fonctionnalités meshrank.net », point 1) : classement des relais
+// qui font réellement passer des paquets d'autres nœuds. Voir src/contribution.js pour la méthode et ses limites
+// (estimation à partir du dernier octet du numéro de relais, jamais une certitude).
+function sectionContribution(contrib) {
+  const lignes = contrib.classement;
+  return `<h3>🔁 Score de contribution (relais, ${contrib.jours} j)</h3>
+    <p class="note">Combien de paquets d’AUTRES nœuds chaque relais a réellement fait passer, et pour combien de pairs distincts. Estimation (le réseau Meshtastic ne connaît que le dernier octet du numéro du relais, désambiguïsé par position) : un indice d’utilité, pas une mesure exacte.</p>
+    ${lignes.length ? `<table class="voisins petit"><thead><tr><th>Relais</th><th class="num">paquets/j</th><th class="num">pairs distincts</th></tr></thead><tbody>${lignes.map((c) => `<tr><td><a href="#" data-noeud="${c.num}">${esc(c.nom)}</a></td><td class="num">${fmt(c.paquetsRelayesParJour, 1)}</td><td class="num">${c.pairsDistinctsApprox}</td></tr>`).join('')}</tbody></table>` : '<div class="vide">Aucun relais observé sur la période.</div>'}`;
+}
+
 // ---- Contrôle du trafic : nœuds trop bavards et paquets réinjectés depuis MQTT -----------------------
 let mixTraficRadioSeul = false; // choix du filtre Traffic Mix (bouton « Radio seule »), gardé entre les rafraîchissements
 async function ficheTrafic(heures = 24) {
   $('#fiche').hidden = false; etat.selection = null;
   const z = $('#fiche-contenu');
   z.innerHTML = '<h2>🚦 Contrôle du trafic</h2><div class="vide">Analyse…</div>';
-  let r, mix, flood;
+  let r, mix, flood, contrib;
   try {
-    [r, mix, flood] = await Promise.all([
+    [r, mix, flood, contrib] = await Promise.all([
       api('/api/trafic/controle?heures=' + heures),
       api('/api/trafic/mix?heures=' + heures + '&radio=' + (mixTraficRadioSeul ? '1' : '0')).catch(() => null),
       api('/api/trafic/flood-horaire?heures=' + Math.max(heures, 48)).catch(() => null),
+      api('/api/contribution?jours=7').catch(() => null),
     ]);
   } catch (e) { z.innerHTML = `<h2>🚦 Contrôle du trafic</h2><div class="vide">${esc(e.message)}</div>`; return; }
   const dur = (s) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 360) / 10} h`);
@@ -8776,6 +8871,7 @@ async function ficheTrafic(heures = 24) {
       <p class="note">À faire sur ces passerelles : couper la <b>descente MQTT</b> (downlink) sur le canal public, ou ne la garder que sur un canal privé. Sur les relais, « Ignorer MQTT » leur fait refuser de relayer ce qui vient d’internet.</p>` : '<div class="vide">Aucune réinjection constatée. 👍</div>'}
     ${mix ? sectionTraficMix(mix) : '<p class="note">Répartition du trafic : indisponible pour l’instant.</p>'}
     ${flood ? sectionFloodHoraire(flood) : '<p class="note">Diffusions par heure : indisponible pour l’instant.</p>'}
+    ${contrib ? sectionContribution(contrib) : '<p class="note">Score de contribution : indisponible pour l’instant.</p>'}
     <h3>« Ignorer MQTT » sur les relais</h3>
     <p class="note">Réglage LoRa du firmware : le nœud ne relaie plus les paquets arrivés par MQTT. Conseillé sur tous les ROUTER / ROUTER_LATE.</p>
     <div class="actions-prop"><button id="trafic-ignorer">Activer « Ignorer MQTT » sur les relais programmables…</button></div>

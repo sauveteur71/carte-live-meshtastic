@@ -18,16 +18,21 @@ function creerResponsables({ config, comptes, journal = () => {} }) {
     const c = comptes.lister().find((x) => x.id === Number(id));
     return c ? (c.indicatif ? `${c.identifiant} (${c.indicatif})` : c.identifiant) : null;
   }
-  // Vue pour un membre (sans contact) ou un gestionnaire (avec contact)
+  // Vue pour un membre (sans contact) ou un gestionnaire (avec contact). « preuve » (méthode + heure) est un badge
+  // de confiance, jamais sensible : visible de tous les membres, pas seulement des gestionnaires (contrairement au
+  // contact), pour qu'une entrée prouvée par radio se distingue visuellement d'une entrée simplement déclarée.
   function liste({ avecContact = false } = {}) {
     const o = {};
     for (const [k, r] of Object.entries(table)) {
-      o[k] = { personne: r.personne || nomCompte(r.compteId) || null, compte: r.compteId ? nomCompte(r.compteId) : null, compteId: r.compteId || null, depuis: r.heure, par: r.par };
+      o[k] = { personne: r.personne || nomCompte(r.compteId) || null, compte: r.compteId ? nomCompte(r.compteId) : null, compteId: r.compteId || null, depuis: r.heure, par: r.par, preuve: r.preuve || null };
       if (avecContact && r.contact) o[k].contact = r.contact;
     }
     return o;
   }
-  function definir(id, { personne, compteId, contact, droit } = {}, { auteur, admin }) {
+  // « preuve » n'est JAMAIS lu depuis un corps de requête (voir server.js, la route publique ne le transmet pas) :
+  // seul un appelant interne de confiance (ex. revendication.js, après vérification de l'émetteur radio réel) peut
+  // le fixer, via ce troisième paramètre d'options et non via les champs utilisateur du deuxième paramètre.
+  function definir(id, { personne, compteId, contact, droit } = {}, { auteur, admin, preuve } = {}) {
     const k = cle(id);
     const p = texte(personne, 60), c = texte(contact, 120);
     const cid = compteId ? Number(compteId) : null;
@@ -36,7 +41,12 @@ function creerResponsables({ config, comptes, journal = () => {} }) {
       if (table[k]) { delete table[k]; sauver(); journal(`[Responsables] ${k} : responsable retiré par ${auteur}`); }
       return null;
     }
-    table[k] = { personne: p || null, compteId: cid, contact: c || null, heure: Date.now(), par: auteur };
+    // Le badge « prouvé par radio » ne survit que si la personne associée ne change pas (ex. un gestionnaire qui
+    // corrige juste le contact) : un changement de personne ou de compte est une nouvelle association, jamais
+    // prouvée tant qu'une nouvelle revendication radio n'a pas réussi.
+    const ancien = table[k];
+    const memePersonne = ancien && (ancien.personne || null) === (p || null) && (ancien.compteId || null) === (cid || null);
+    table[k] = { personne: p || null, compteId: cid, contact: c || null, heure: Date.now(), par: auteur, preuve: preuve || (memePersonne && ancien.preuve) || null };
     sauver();
     let droitDonne = false;
     if (droit && cid) {
@@ -48,7 +58,7 @@ function creerResponsables({ config, comptes, journal = () => {} }) {
         droitDonne = true;
       }
     }
-    journal(`[Responsables] ${k} : ${p || nomCompte(cid)} par ${auteur}${droitDonne ? ' (droit de réglage donné)' : ''}`);
+    journal(`[Responsables] ${k} : ${p || nomCompte(cid)} par ${auteur}${droitDonne ? ' (droit de réglage donné)' : ''}${table[k].preuve ? ' (preuve radio)' : ''}`);
     return { ...liste({ avecContact: true })[k], droitDonne };
   }
   // Nœud renuméroté : le responsable suit le nouveau numéro

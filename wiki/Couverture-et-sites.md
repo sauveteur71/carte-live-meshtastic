@@ -17,6 +17,16 @@ Onglet **Couverture** et menu **Couverture radio**. Les calculs utilisent le mod
 - **Couverture mesurée** : d'où les nœuds sont réellement reçus, relevés de terrain.
 - **Bulles voisines** : les relais des cartes des départements voisins (*Outils › Partager*).
 
+## Couverture mesurée : hexagones et ancienneté
+
+Chaque **hexagone** (≈ 300 m de rayon) représente un endroit d'où un nœud a réellement été reçu : relevé de terrain, pas un calcul de relief. Trois couleurs, reprises de l'échelle SNR déjà utilisée ailleurs sur la carte :
+
+- 🟩 **Bon** : réception directe, bon rapport signal/bruit.
+- 🟧 **Faible** : réception directe, signal juste.
+- 🟥 **Limite** : reçu seulement grâce à un relais, ou tout juste audible.
+
+Les hexagones les plus récents sont affichés pleins ; plus un relevé est ancien, plus il s'efface progressivement (jusqu'à la limite de période choisie, 7/30/90 jours). Une couverture qui s'estompe sans nouveaux relevés signale une zone qu'il faudrait revérifier sur le terrain.
+
 En vue MeshCore, les calculs utilisent le réglage radio français MeshCore (869,618 MHz, BW 62,5 kHz, SF8, CR8).
 
 ## Comparer des sites proposés : cocher, voir la couverture cumulée
