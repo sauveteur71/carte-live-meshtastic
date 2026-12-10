@@ -23,12 +23,6 @@ const NIVEAUX_VIGIPIRATE = {
 };
 const sansAccent = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const balise = (bloc, nom) => { const m = new RegExp(`<${nom}[^>]*>([\\s\\S]*?)</${nom}>`).exec(bloc); return m ? m[1].trim() : ''; };
-// Heures approximatives de mise à jour des bulletins Météo-France (retour de terrain F4EED : 6h, 10h, et ~17h l'après-midi,
-// à confirmer). Les envois automatiques groupés se calent dessus plutôt que de partir au fil de l'eau (ex. à minuit, quand
-// beaucoup ont éteint leur module pour économiser la batterie) — sauf le rouge, toujours envoyé sans attendre.
-const HEURES_MAJ_MF = [6, 10, 17];
-const heureParis = (t) => parseInt(new Date(t).toLocaleString('en-US', { timeZone: 'Europe/Paris', hour: '2-digit', hour12: false }), 10);
-const jourParis = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
 
 function creerAlertesOfficielles({ config, journal, departementsSuivis, envoyer, envoyerMc = null, diffuser }) {
   const fichier = path.join(path.dirname(config.fichierBase), 'alertes-officielles.json');
@@ -48,13 +42,9 @@ function creerAlertesOfficielles({ config, journal, departementsSuivis, envoyer,
     // Dernier état connu de chaque phénomène suivi (actif ou non), pour repérer une nouvelle vigilance, un changement
     // de niveau (hausse ou baisse) ou un retour à la normale : clé « département|phénomène » → { dep, depNom, phenomene, couleur, fin }
     suivi: d.suivi || {},
-    // Changements au niveau d'alerte (jaune/orange exclus par niveauMin) détectés depuis le dernier envoi groupé, pas
-    // encore diffusés en radio : clé « département|phénomène » → { ...état, type: 'nouvelle'|'changement'|'fin' }
-    enAttente: d.enAttente || {},
-    derniereFenetre: d.derniereFenetre || null, // "AAAA-MM-JJ-H" du dernier envoi groupé déjà traité (6h/10h/17h)
     maj: null, erreur: null,
   };
-  const sauver = () => { try { ecrireSur(fichier, JSON.stringify({ reglages: etat.reglages, vigipirate: etat.vigipirate, frAlert: etat.frAlert.slice(0, 50), dejaDiffuse: etat.dejaDiffuse, envoyes: etat.envoyes, suivi: etat.suivi, enAttente: etat.enAttente, derniereFenetre: etat.derniereFenetre })); } catch (e) { journal('[Alertes] sauvegarde :', e.message); } };
+  const sauver = () => { try { ecrireSur(fichier, JSON.stringify({ reglages: etat.reglages, vigipirate: etat.vigipirate, frAlert: etat.frAlert.slice(0, 50), dejaDiffuse: etat.dejaDiffuse, envoyes: etat.envoyes, suivi: etat.suivi })); } catch (e) { journal('[Alertes] sauvegarde :', e.message); } };
 
   async function diffuserTexte(texte) {
     const envois = [];
@@ -140,35 +130,28 @@ function creerAlertesOfficielles({ config, journal, departementsSuivis, envoyer,
       etat.maj = maintenant; etat.erreur = null;
       if (etat.reglages.diffuser) {
         // Repère, pour chaque phénomène suivi (actif ou non), un passage au-dessus du seuil choisi (nouvelle vigilance
-        // ou changement de niveau/d'échéance), ou un retour en dessous (fin ou disparition du bulletin) — jaune (et en
-        // dessous) reste ignoré par défaut via niveauMin, conformément au retour de terrain (on ne veut pas être
-        // réveillé pour une vigilance jaune).
+        // ou changement de niveau/d'échéance), ou un retour en dessous (fin ou disparition du bulletin) — jaune (et
+        // en dessous) reste ignoré par défaut via niveauMin. Envoi toujours dans la foulée de la détection, comme
+        // pour le reste de la carte : pas de décalage ni de regroupement selon l'heure.
         const actifsParCle = new Map(etat.meteo.map((a) => [a.dep + '|' + a.phenomene, a]));
         for (const k of new Set([...Object.keys(etat.suivi), ...actifsParCle.keys()])) {
           const avant = etat.suivi[k], a = actifsParCle.get(k);
           const avantAlerte = avant && RANG[avant.couleur] >= RANG[etat.reglages.niveauMin];
           const aAlerte = a && RANG[a.couleur] >= RANG[etat.reglages.niveauMin];
-          if (aAlerte && (!avant || avant.couleur !== a.couleur || avant.fin !== a.fin)) etat.enAttente[k] = { ...a, type: avantAlerte ? 'changement' : 'nouvelle' };
-          else if (!aAlerte && avantAlerte) etat.enAttente[k] = { ...avant, type: 'fin' };
+          let envoi = null;
+          if (aAlerte && (!avant || avant.couleur !== a.couleur || avant.fin !== a.fin)) envoi = { ...a, type: avantAlerte ? 'changement' : 'nouvelle' };
+          else if (!aAlerte && avantAlerte) envoi = { ...avant, type: 'fin' };
+          if (envoi) {
+            const texte = envoi.type === 'fin' ? texteFin(envoi) : texteVigilance(envoi);
+            const envois = await diffuserTexte(texte);
+            const cleHisto = envoi.type === 'fin' ? `fin:${k}|${envoi.couleur}|${envoi.fin}` : `${k}|${envoi.couleur}|${envoi.fin}`;
+            noterEnvoi(cleHisto, 'automatique', envois);
+            if (envoi.type !== 'fin' && a) a.envois = envois;
+            journal(`[Alertes] diffusé (${envoi.type}) : ${texte}`);
+          }
           if (a) etat.suivi[k] = { dep: a.dep, depNom: a.depNom, phenomene: a.phenomene, couleur: a.couleur, fin: a.fin };
           else delete etat.suivi[k];
         }
-        // Envoi immédiat du rouge (urgence), quelle que soit l'heure ; le reste part groupé aux heures de mise à jour
-        // habituelles de Météo-France (6h/10h/17h) pour éviter un réveil radio en pleine nuit sur une alerte modérée.
-        const heureActuelle = heureParis(maintenant);
-        const cleFenetre = `${jourParis(maintenant)}-${heureActuelle}`;
-        const fenetreOuverte = HEURES_MAJ_MF.includes(heureActuelle) && etat.derniereFenetre !== cleFenetre;
-        for (const [k, att] of Object.entries(etat.enAttente)) {
-          if (!(att.couleur === 'rouge' || fenetreOuverte)) continue;
-          const texte = att.type === 'fin' ? texteFin(att) : texteVigilance(att);
-          const envois = await diffuserTexte(texte);
-          const cleHisto = att.type === 'fin' ? `fin:${k}|${att.couleur}|${att.fin}` : `${k}|${att.couleur}|${att.fin}`;
-          noterEnvoi(cleHisto, 'automatique', envois);
-          if (att.type !== 'fin') { const a = actifsParCle.get(k); if (a) a.envois = envois; }
-          journal(`[Alertes] diffusé (${att.type}) : ${texte}`);
-          delete etat.enAttente[k];
-        }
-        if (fenetreOuverte) etat.derniereFenetre = cleFenetre;
         for (const [k, t] of Object.entries(etat.dejaDiffuse)) if (maintenant - t > 7 * 86400000) delete etat.dejaDiffuse[k];
         sauver();
       }

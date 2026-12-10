@@ -9120,7 +9120,7 @@ function blocAlertesOff() {
       ${[r.departementCarte, ...(r.voisins || [])].filter(Boolean).map((c) => { const d = (r.departements || []).find((x) => x.code === c); const coche = (rg.departements || []).length ? rg.departements.includes(c) : c === r.departementCarte; return `<label class="case"><input type="checkbox" data-ao-dep="${esc(c)}" ${coche ? 'checked' : ''}> ${esc(c)} · ${esc(d ? d.nom : c)}${c === r.departementCarte ? ' (carte)' : ''}</label>`; }).join('')}
       <label>Autres départements (numéros, séparés par des virgules) <input id="ao-deps-autres" value="${esc((rg.departements || []).filter((c) => c !== r.departementCarte && !(r.voisins || []).includes(c)).join(', '))}" placeholder="ex. 07, 48"></label>
     </div><div class="actions-prop"><button type="button" class="mini principal" id="ao-reglages-ok">Enregistrer</button></div>
-    <p class="note">Une nouvelle vigilance, un changement de niveau et le retour à la normale sont chacun annoncés une fois. Le rouge part sans attendre ; en dessous, l’envoi est groupé vers 6h, 10h et 17h (heures de mise à jour de Météo-France), pour ne pas réveiller des modules éteints la nuit. Les annonces Vigipirate et FR-Alert partent sur les mêmes canaux.</p></details>` : ''}
+    <p class="note">Une nouvelle vigilance, un changement de niveau et le retour à la normale sont chacun annoncés une fois, dans la foulée de leur détection (pas de délai selon l’heure). Les annonces Vigipirate et FR-Alert partent sur les mêmes canaux.</p></details>` : ''}
     <p class="erreur" id="ao-retour"></p></div>`;
 }
 function ficheAlertesOff() {
