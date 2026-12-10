@@ -96,7 +96,12 @@
     blocs.push(`<section>${etape('Voir le réseau')}<div class="boutons"><a class="bouton" href="/publique">🗺️ Voir la carte du réseau</a></div></section>`);
   }
 
-  // 7. Contact et dons
+  // 7. Pour les radio-clubs, communes et associations qui veulent déployer leur propre réseau (pas seulement le rejoindre)
+  blocs.push(`<section class="guide-deploiement"><h2>📖 Déployer votre propre réseau</h2>
+    <p>Vous représentez un radio-club, une commune (plan communal de sauvegarde) ou une association agréée de sécurité civile, et vous voulez installer un réseau comme celui-ci ? Un guide complet détaille le matériel à acheter, l’installation de la carte de supervision et l’utilisation au quotidien comme en crise.</p>
+    <div class="boutons"><a class="bouton" href="/guide-reseau-mesh-secours.pdf" target="_blank" rel="noopener">📄 Télécharger le guide (PDF)</a></div></section>`);
+
+  // 8. Contact et dons
   if (d.contact || d.donsLien) {
     blocs.push(`<section>${etape('Contact et soutien')}
       ${d.contact ? `<p class="presentation" translate="no">${esc(d.contact)}</p>` : ''}

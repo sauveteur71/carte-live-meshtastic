@@ -12,6 +12,8 @@ Né pour un réseau mesh local en Haute-Loire (43), le programme s'installe pour
 
 📖 **Documentation complète : [le wiki](https://github.com/sauveteur71/carte-live-meshtastic/wiki)** (sources dans le dossier [`wiki/`](wiki/)).
 
+🏕️ **Vous êtes un radio-club, une commune ou une association de secours ?** [Guide : déployer et utiliser un réseau radio mesh de secours (PDF)](carte-live/public/guide-reseau-mesh-secours.pdf) — matériel, installation, usage au quotidien et en crise.
+
 > 🇬🇧 *English summary at the end of this page.*
 
 ![La carte live](docs/captures/fr-carte.jpg)
