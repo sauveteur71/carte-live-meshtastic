@@ -27,6 +27,7 @@ const config = require('./config');
 const VERSION = require('../package.json').version;
 const { calculerVoisins, calculerRegions } = require('./voisins');
 const { creerInstallations } = require('./installations');
+const { creerAcquittements } = require('./acquittements');
 const { creerAsymetrie } = require('./asymetrie');
 const { creerCouvertureMesuree } = require('./couverture-mesuree');
 const { creerHistorique } = require('./historique');
@@ -45,6 +46,7 @@ const { creerRapport } = require('./rapport');
 const { creerSitesRoutiers } = require('./sites-routiers');
 const { creerDonateurs } = require('./donateurs');
 const installations = creerInstallations(path.dirname(config.fichierBase));
+const acquittements = creerAcquittements(path.dirname(config.fichierBase));
 let federation = null; // créée une fois le réseau prêt (voir plus bas)
 // Zone « département + voisins », recalculée si le département ou sa zone changent (installation, réglages)
 let cacheVoisins = { cle: null, val: null };
@@ -472,6 +474,33 @@ app.get('/api/installations', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
   const admin = estAdmin(req), t = installations.toutes();
   res.json(Object.fromEntries(Object.keys(t).map((k) => [k, installations.lire(k, admin)])));
+});
+
+// Acquittement des alertes du tableau de bord : masque une alerte (par sa clé) pour tout le monde, pour une durée
+// choisie ou « toujours » (jusqu'au prochain épisode — voir acquittements.js). Réservé à la gestion, comme le reste
+// des actions sur les nœuds ; depuis = la date « depuis » de l'alerte au moment de l'acquittement (anti-rejeu d'un
+// nouvel épisode). L'acquittement prend effet au prochain cycle (rafraichirEtat / diffuserEtatMc, au plus 30 s).
+app.post('/api/alertes/acquitter', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  try {
+    const c = utilisateur(req);
+    const { cle, depuis, duree } = req.body || {};
+    const r = acquittements.acquitter(cle, depuis, duree, nomCompte(c));
+    audit.noter(nomCompte(c), req.ip, 'Alerte acquittée', String(cle || ''), true);
+    res.json({ ok: true, acquittement: r });
+  } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.post('/api/alertes/annuler', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  const c = utilisateur(req);
+  const ok = acquittements.annuler((req.body || {}).cle);
+  if (ok) audit.noter(nomCompte(c), req.ip, 'Acquittement annulé', String((req.body || {}).cle || ''), true);
+  res.json({ ok });
+});
+// Liste des acquittements en cours, pour une petite fiche « alertes acquittées » (revue / annulation) côté gestion
+app.get('/api/alertes/acquittements', (req, res) => {
+  if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  res.json(acquittements.toutes());
 });
 
 // Couverture mesurée : mesures réelles (position de l'émetteur, passerelle qui reçoit, SNR), par cellule hexagonale (≈ 300 m de rayon)
@@ -4162,6 +4191,9 @@ function rafraichirEtat() {
   // tout de suite les badges en cours sans attendre le prochain changement (voir anomalies-trafic.js)
   let anomaliesTraficActuelles = [];
   try { anomaliesTraficActuelles = anomaliesTrafic.enAlerteActuel(); } catch (e) { if (!(e instanceof ReferenceError)) journal('[Anomalies trafic]', e.message); }
+  // Acquittement : une alerte acquittée (par clé + épisode en cours) ne part plus en l'état pour personne — elle
+  // revient d'elle-même si l'épisode change (voir acquittements.js) ou si l'acquittement expire/est annulé.
+  dernieresAlertes = chronoTache('acquittements Meshtastic', () => acquittements.filtrer(dernieresAlertes).visibles);
   diffuser({ genre: 'etat', stats: chronoTache('statistiques Meshtastic', () => reseau.statistiques()), alertes: dernieresAlertes, meshmonitor: typeof sourceMM !== 'undefined' && sourceMM ? sourceMM.etat() : null, radio: typeof sourceRadio !== 'undefined' && sourceRadio ? sourceRadio.etat() : null, ecoutes: resumeEcoutes(), anomaliesTrafic: anomaliesTraficActuelles });
 }
 setInterval(rafraichirEtat, 30000);
@@ -4173,6 +4205,7 @@ function diffuserEtatMc() {
   try { alertesMc = [...alertesMc, ...capteursMc.alertes(nomNoeudMc)]; } catch (e) { journal('alertes des capteurs :', e.message); }
   try { if (typeof maintenanceMc !== 'undefined') alertesMc = [...alertesMc, ...maintenanceMc.alertes()]; } catch (e) { journal('alertes de maintenance :', e.message); }
   try { alertesMc = [...alertesMc, ...adminMc.alertesSupervision()]; } catch (e) { journal('alertes de supervision :', e.message); }
+  alertesMc = chronoTache('acquittements MeshCore', () => acquittements.filtrer(alertesMc).visibles);
   diffuser({ genre: 'mc-etat', ...chronoTache('état MeshCore', () => etatMc(false)) });
 }
 function planifierEtatMc() { if (!minuterieEtatMc) minuterieEtatMc = setTimeout(() => { minuterieEtatMc = null; diffuserEtatMc(); }, 15000); } // statuts d'observateurs fréquents : au plus toutes les 15 s

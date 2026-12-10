@@ -1088,10 +1088,17 @@ function rendreReseau() {
   $('#resume-alertes').textContent = resumeAlertes(a);
   const tagR = (x) => deux ? `<span class="tag-reseau ${x.reseau}">${x.reseau === 'mc' ? 'MC' : 'MT'}</span>` : '';
   $('#alertes').innerHTML = a.length
-    ? a.map((x) => `<div class="alerte ${x.niveau}" ${x.type === 'feu' ? `data-feu-voir="${x.lat},${x.lon}"` : x.reseau === 'mc' ? `data-mc-alerte="${esc(x.noeud || '')}"` : `data-num="${x.num}"`}>${tagR(x)}${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small></div>`).join('')
+    ? a.map((x) => `<div class="alerte ${x.niveau}" ${x.type === 'feu' ? `data-feu-voir="${x.lat},${x.lon}"` : x.reseau === 'mc' ? `data-mc-alerte="${esc(x.noeud || '')}"` : `data-num="${x.num}"`}>${tagR(x)}${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small>${etat.gestion && x.cle ? `<span class="alerte-acquit" onclick="event.stopPropagation()"><button type="button" class="mini" data-acquit-menu="${esc(x.cle)}|${x.depuis || ''}" title="Acquitter : masquer cette alerte pour tout le monde (expire ou « toujours »)">✓</button></span>` : ''}</div>`).join('')
     : '<div class="vide">Aucune alerte, le réseau est en bonne santé.</div>';
   const za = $('#alertes');
-  if (!za.dataset.brancheMc) { za.dataset.brancheMc = '1'; za.addEventListener('click', (e) => { const el = e.target.closest('[data-mc-alerte]'); if (el && el.dataset.mcAlerte && typeof mcOuvrirFiche === 'function') mcOuvrirFiche(el.dataset.mcAlerte); }); }
+  if (!za.dataset.brancheMc) { za.dataset.brancheMc = '1'; za.addEventListener('click', (e) => {
+    const bm = e.target.closest('[data-acquit-menu]');
+    if (bm) { e.stopPropagation(); ouvrirMenuAcquit(bm); return; }
+    const ba = e.target.closest('[data-acquit]');
+    if (ba) { e.stopPropagation(); acquitterAlerte(ba); return; }
+    if (e.target.closest('[data-acquit-annule]')) { e.stopPropagation(); rendreReseau(); return; }
+    const el = e.target.closest('[data-mc-alerte]'); if (el && el.dataset.mcAlerte && typeof mcOuvrirFiche === 'function') mcOuvrirFiche(el.dataset.mcAlerte);
+  }); }
 
   const tous = [...etat.noeuds.values()].filter(dansZone);
   const passerelles = tous.filter((n) => n.passerelle).sort((x, y) => (y.dernierVuPasserelle || 0) - (x.dernierVuPasserelle || 0));
@@ -1150,6 +1157,24 @@ async function basculerSuivi(id, liste) {
   try { rendreNoeuds(); } catch { /* panneau absent */ }
   try { if (typeof mcRendreNoeuds === 'function' && mc.vue === 'noeuds' && $('#mc-recherche')) mcRendreNoeuds(); } catch { /* MeshCore absent */ }
   document.querySelectorAll(`[data-suivi][data-id="${idSuivi(id)}"]`).forEach(majBoutonSuivi);
+}
+// Acquittement d'une alerte du tableau de bord (panneau Réseau) : masque l'alerte pour tout le monde, pour une
+// durée choisie ou « toujours » (jusqu'au prochain épisode — voir acquittements.js côté serveur). Petit menu
+// ouvert en place du bouton ✓, pas de fenêtre à part : ce panneau reste compact.
+function ouvrirMenuAcquit(bouton) {
+  const [cle, depuis] = bouton.dataset.acquitMenu.split('|');
+  bouton.parentElement.innerHTML = [[1, '1 h'], [6, '6 h'], [24, '24 h'], ['', 'Toujours']]
+    .map(([h, lib]) => `<button type="button" class="mini" data-acquit="${esc(cle)}|${depuis}|${h}">${lib}</button>`).join('')
+    + ` <button type="button" class="mini" data-acquit-annule="1">✕</button>`;
+}
+async function acquitterAlerte(bouton) {
+  const [cle, depuis, duree] = bouton.dataset.acquit.split('|');
+  const ligne = bouton.closest('.alerte');
+  try {
+    await postJson('/api/alertes/acquitter', { cle, depuis: depuis ? Number(depuis) : null, duree: duree === '' ? null : Number(duree) });
+    annonce(duree === '' ? '✔ Alerte acquittée (toujours, jusqu’au prochain épisode)' : `✔ Alerte acquittée pour ${duree} h`, 'info');
+    if (ligne) ligne.remove(); // retrait immédiat ; confirmé par le serveur au prochain rafraîchissement (30 s au plus)
+  } catch (e) { annonce('⚠ ' + e.message, 'erreur'); }
 }
 // Boutons ☆ Favori / 🛠 J'administre d'une fiche
 function boutonsSuivi(id) {
@@ -9095,7 +9120,7 @@ function blocAlertesOff() {
       ${[r.departementCarte, ...(r.voisins || [])].filter(Boolean).map((c) => { const d = (r.departements || []).find((x) => x.code === c); const coche = (rg.departements || []).length ? rg.departements.includes(c) : c === r.departementCarte; return `<label class="case"><input type="checkbox" data-ao-dep="${esc(c)}" ${coche ? 'checked' : ''}> ${esc(c)} · ${esc(d ? d.nom : c)}${c === r.departementCarte ? ' (carte)' : ''}</label>`; }).join('')}
       <label>Autres départements (numéros, séparés par des virgules) <input id="ao-deps-autres" value="${esc((rg.departements || []).filter((c) => c !== r.departementCarte && !(r.voisins || []).includes(c)).join(', '))}" placeholder="ex. 07, 48"></label>
     </div><div class="actions-prop"><button type="button" class="mini principal" id="ao-reglages-ok">Enregistrer</button></div>
-    <p class="note">Une vigilance n’est diffusée qu’une fois. Les annonces Vigipirate et FR-Alert partent sur les mêmes canaux.</p></details>` : ''}
+    <p class="note">Une nouvelle vigilance, un changement de niveau et le retour à la normale sont chacun annoncés une fois. Le rouge part sans attendre ; en dessous, l’envoi est groupé vers 6h, 10h et 17h (heures de mise à jour de Météo-France), pour ne pas réveiller des modules éteints la nuit. Les annonces Vigipirate et FR-Alert partent sur les mêmes canaux.</p></details>` : ''}
     <p class="erreur" id="ao-retour"></p></div>`;
 }
 function ficheAlertesOff() {
