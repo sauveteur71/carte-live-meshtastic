@@ -8058,9 +8058,9 @@ function blocUsbNavigateur() {
     ${!https ? '<p class="note">USB et Bluetooth demandent la carte en <b>HTTPS</b> (adresse en …ts.net) et Chrome ou Edge.</p>'
       : m.etat === 'relie' || m.etat === 'connexion' || m.etat === 'reconnexion' ? '<div class="actions-prop"><button data-usb="stop">Débrancher</button></div>'
       : `<div class="actions-prop"><button data-usb="usb" class="principal-usb">🔌 Brancher en USB</button><button data-usb="ble">📶 Bluetooth</button></div>`}
-    ${https && 'serial' in navigator ? `<label class="usb-auto"><input type="checkbox" data-usb-auto ${usbAuto.actif ? 'checked' : ''}> 🔁 Relier tout seul les modules USB de ce PC
+    ${https && 'serial' in navigator ? `<label class="usb-auto"><input type="checkbox" data-usb-auto ${usbAuto.actif ? 'checked' : ''}> 🔁 Relier tout seul les modules USB de ce PC (relais fixe, sans personne devant l’écran)
       <select data-usb-auto-role title="Rôle d’un module relié tout seul"><option value="principal" ${usbAuto.role === 'principal' ? 'selected' : ''}>comme module principal</option><option value="ecoute" ${usbAuto.role === 'ecoute' ? 'selected' : ''}>👂 en écoute, en plus</option></select></label>
-      <small class="note">Autorisez un module une fois avec « Brancher en USB » : ensuite, il suffit de le brancher, Meshtastic ou MeshCore est reconnu tout seul. Débranché, il est libéré ; le suivant branché le remplace.</small>` : ''}
+      <small class="note">Désactivé par défaut : brancher un module ne déclenche rien tant que ce n’est pas coché, « Brancher en USB » ci-dessus reste le geste normal. Une fois activé et un module autorisé avec « Brancher en USB », il suffit ensuite de le brancher pour qu'il soit repris tout seul (avec un court compte à rebours annulable). Débranché, il est libéré ; le suivant branché le remplace.</small>` : ''}
   </div>`;
 }
 function brancherBoutonsUsb(zone) {
@@ -8287,15 +8287,23 @@ async function debrancherModuleNav(raison, auto = false) {
 // chargement de la page et dès qu'on le branche. Meshtastic ou MeshCore est reconnu et le module prend la place de son
 // réseau ; débranché, il est libéré, et le suivant branché le remplace. Un seul onglet s'en charge (verrou du navigateur),
 // pour ne pas se disputer le port.
+// Réglage à part (opt-in, décoché par défaut) : brancher un module ne fait rien tout seul tant qu'on ne l'a
+// pas explicitement activé ici — « Brancher en USB » reste le geste normal. Utile surtout pour un module
+// fixe sans personne devant l'écran (relais branché en permanence sur le serveur) qui doit reprendre la
+// liaison tout seul après un redémarrage ; pas pour un PC où des modules passent pour d'autres usages
+// (les flasher avec un autre outil, par exemple), où brancher un module ne doit rien déclencher par défaut.
 const CLE_USB_AUTO = 'carte_live_usb_auto', CLE_USB_AUTO_ROLE = 'carte_live_usb_auto_role';
-const usbAuto = { actif: lireLs(CLE_USB_AUTO, true) !== false, role: lireLs(CLE_USB_AUTO_ROLE, 'principal') === 'ecoute' ? 'ecoute' : 'principal', meneur: false, file: Promise.resolve() };
+const usbAuto = { actif: lireLs(CLE_USB_AUTO, false) === true, role: lireLs(CLE_USB_AUTO_ROLE, 'principal') === 'ecoute' ? 'ecoute' : 'principal', meneur: false, file: Promise.resolve() };
 const portPrisParLaPage = (port) => moduleNav.port === port || (typeof mc !== 'undefined' && mc.nav && mc.nav.port === port);
 const usbAutoPossible = () => usbAuto.actif && usbAuto.meneur && 'serial' in navigator && window.isSecureContext && !!etat.admin && !etat.consultation && !etat.demo;
-// Modules déjà reconnus par cette carte sur ce PC (empreinte USB vendorId:productId) : pour ceux-là, la
-// connexion automatique reste instantanée (relais qui redémarre, par exemple). Un module JAMAIS relié
-// avant (ni à la main, ni tout seul) demande d'abord confirmation : sinon, branché pour un tout autre usage
-// (le flasher avec un autre outil, par exemple), la carte prend le port sans prévenir et le verrouille —
-// retour terrain d'un testeur, voir usbConfirmerNouveau().
+// Modules déjà reconnus par cette carte sur ce PC (empreinte USB vendorId:productId) : pour ceux-là, le
+// compte à rebours avant connexion automatique est raccourci (relais qui redémarre, le plus souvent), mais
+// jamais sauté — une empreinte ne distingue que la puce USB, pas le module précis, donc un relais déjà connu
+// rebranché pour un tout autre usage (le flasher avec un autre outil, par exemple) doit rester rattrapable
+// avant que la carte ne prenne le port et le verrouille. Un module JAMAIS relié avant (ni à la main, ni tout
+// seul) garde le compte à rebours complet. Voir usbConfirmerConnexion(). (Avant le correctif, un module
+// « connu » était relié sans aucune confirmation, et rebrancher un relais habituel pour le flasher le faisait
+// verrouiller tout de suite par la page — retour terrain.)
 const CLE_USB_CONNUS = 'carte_live_usb_connus';
 function usbEmpreinte(port) {
   const info = port.getInfo ? port.getInfo() : {};
@@ -8306,26 +8314,29 @@ function usbMemoriserConnu(port) {
   const connus = lireLs(CLE_USB_CONNUS, []);
   if (!connus.includes(emp)) ecrireLs(CLE_USB_CONNUS, [...connus, emp].slice(-20));
 }
-// true si le module n'a pas d'empreinte USB lisible (on ne bloque pas, faute d'info) ou a déjà été relié avant.
+// true si le module n'a pas d'empreinte USB lisible (on raccourcit quand même le compte à rebours, faute de
+// pouvoir faire mieux) ou a déjà été relié avant.
 function usbDejaConnu(port) {
   const emp = usbEmpreinte(port);
   return !emp || lireLs(CLE_USB_CONNUS, []).includes(emp);
 }
 // Empreintes refusées une fois pendant cette session de navigateur : on ne redemande pas tant que la page reste ouverte.
 const usbAutoIgnores = new Set();
-// Confirmation avant de relier tout seul un module jamais vu : compte à rebours annulable (6 s, le temps de
-// voir passer la notification), avec une sortie immédiate vers « désactiver » directement dans le message —
-// le réglage pour ça était jusque-là caché dans le panneau « Connecter un module ». Résout à true (on relie
-// le module) ou false (on le laisse tranquille).
-function usbConfirmerNouveau() {
+// Confirmation avant de relier tout seul un module : compte à rebours annulable, avec une sortie immédiate
+// vers « désactiver » directement dans le message — le réglage pour ça était jusque-là caché dans le panneau
+// « Connecter un module ». Plus court (3 s) pour un module déjà connu de cette carte sur ce PC, le temps de
+// cliquer « Laisser ce module tranquille » si on le rebranche pour un autre usage (le flasher avec un autre
+// outil, par exemple) ; plus long (6 s) pour un module jamais vu, le temps de voir passer la notification.
+// Résout à true (on relie le module) ou false (on le laisse tranquille).
+function usbConfirmerConnexion(dejaConnu) {
   return new Promise((resoudre) => {
     let z = document.getElementById('annonces');
     if (!z) { z = document.createElement('div'); z.id = 'annonces'; z.setAttribute('aria-live', 'polite'); document.body.appendChild(z); }
     const d = document.createElement('div');
     d.className = 'annonce info';
-    let reste = 6;
+    let reste = dejaConnu ? 3 : 6;
     const rendre = () => {
-      d.innerHTML = `🔌 Nouveau module USB détecté sur ce PC. Connexion automatique dans ${reste} s…
+      d.innerHTML = `🔌 ${dejaConnu ? 'Module USB déjà connu' : 'Nouveau module USB'} détecté sur ce PC. Connexion automatique dans ${reste} s…
         <div class="actions-prop">
           <button type="button" class="mini principal" data-usb-conf="go">Relier maintenant</button>
           <button type="button" class="mini" data-usb-conf="non">Laisser ce module tranquille</button>
@@ -8364,12 +8375,13 @@ async function relierUsbAutoUn(port) {
   await new Promise((r) => setTimeout(r, 1200)); // le module démarre juste après le branchement
   if (!usbAutoPossible() || portPrisParLaPage(port) || port.readable) return;
   try { if (!(await navigator.serial.getPorts()).includes(port)) return; } catch { return; } // débranché entre-temps
-  // Module jamais relié à cette carte sur ce PC (ni à la main, ni tout seul) : on confirme avant d'ouvrir le
-  // port, qui le verrouillerait déjà pendant la reconnaissance. Un module déjà connu reste instantané.
-  if (!usbDejaConnu(port)) {
+  // On confirme toujours avant d'ouvrir le port, qui le verrouillerait déjà pendant la reconnaissance — un
+  // module déjà connu de cette carte sur ce PC obtient juste un compte à rebours plus court (voir
+  // usbConfirmerConnexion), jamais une prise de port sans confirmation possible.
+  {
     const empreinte = usbEmpreinte(port);
     if (empreinte && usbAutoIgnores.has(empreinte)) return; // déjà refusé cette session, on ne redemande pas
-    const continuer = await usbConfirmerNouveau();
+    const continuer = await usbConfirmerConnexion(usbDejaConnu(port));
     if (!usbAutoPossible() || portPrisParLaPage(port) || port.readable) return; // débranché ou repris entre-temps
     if (!continuer) { if (empreinte) usbAutoIgnores.add(empreinte); return; }
   }
