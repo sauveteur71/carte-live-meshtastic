@@ -1163,9 +1163,10 @@ async function basculerSuivi(id, liste) {
 // ouvert en place du bouton ✓, pas de fenêtre à part : ce panneau reste compact.
 function ouvrirMenuAcquit(bouton) {
   const [cle, depuis] = bouton.dataset.acquitMenu.split('|');
-  bouton.parentElement.innerHTML = [[1, '1 h'], [6, '6 h'], [24, '24 h'], ['', 'Toujours']]
+  bouton.parentElement.innerHTML = `<small class="acquit-label" title="Masque cette alerte pour tout le monde pendant la durée choisie ; elle réapparaît si le problème persiste ensuite. « Toujours » = masquée jusqu'au prochain nouvel épisode.">Masquer pendant :</small> `
+    + [[1, '1 h'], [6, '6 h'], [24, '24 h'], ['', 'Toujours']]
     .map(([h, lib]) => `<button type="button" class="mini" data-acquit="${esc(cle)}|${depuis}|${h}">${lib}</button>`).join('')
-    + ` <button type="button" class="mini" data-acquit-annule="1">✕</button>`;
+    + ` <button type="button" class="mini" data-acquit-annule="1" title="Annuler, laisser l'alerte visible">✕</button>`;
 }
 async function acquitterAlerte(bouton) {
   const [cle, depuis, duree] = bouton.dataset.acquit.split('|');
