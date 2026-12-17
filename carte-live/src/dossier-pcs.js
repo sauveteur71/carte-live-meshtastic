@@ -12,9 +12,32 @@ const COULEUR_DOUX = '#52606d';
 const COULEUR_ALERTE = '#92400e';
 const ROLES = { bourg: 'Hub bourg', plateau: 'Relais plateau', vallee: 'Relais vallée' };
 
+// Prix indicatifs repris du dossier de présentation générale « Meshtastic pour votre commune » (prix TTC en ligne,
+// hors installation ou intervention en hauteur) : un hub bourg (site facile d'accès, secteur ou solaire léger)
+// coûte moins cher qu'un relais de plateau ou de vallée (souvent isolé, donc solaire renforcé + antenne dédiée).
+const PRIX_HUB_BOURG = 100; // relais solaire compact
+const PRIX_RELAIS_RENFORCE = 280; // relais solaire renforcé (sites moins accessibles)
+const PRIX_ANTENNE = 50; // antenne dédiée du relais renforcé
+const PRIX_DIVERS = 100; // forfait câbles, fixations, frais de port — dès qu'au moins un relais est proposé
+
 const fmtDate = (t) => new Date(t).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: 'long', year: 'numeric' });
 const fmtNb = (v) => (v == null ? '—' : Number(v).toLocaleString('fr-FR'));
+const fmtEuros = (v) => `${v.toLocaleString('fr-FR')} €`;
 const nomSite = (s) => s.nom || (s.commune ? `Point haut de ${s.commune}` : `Point haut (${s.alt} m)`);
+
+// Construit les lignes du budget prévisionnel à partir des sites retenus (rôle bourg / plateau / vallée).
+function lignesBudget(sites) {
+  const nbBourg = sites.filter((s) => s.role === 'bourg').length;
+  const nbRenforce = sites.filter((s) => s.role === 'plateau' || s.role === 'vallee').length;
+  const lignes = [];
+  if (nbBourg) lignes.push({ poste: 'Relais solaire compact (hub bourg)', qte: nbBourg, pu: PRIX_HUB_BOURG, total: nbBourg * PRIX_HUB_BOURG });
+  if (nbRenforce) {
+    const puRenforce = PRIX_RELAIS_RENFORCE + PRIX_ANTENNE;
+    lignes.push({ poste: 'Relais solaire renforcé + antenne (plateau/vallée)', qte: nbRenforce, pu: puRenforce, total: nbRenforce * puRenforce });
+  }
+  if (sites.length) lignes.push({ poste: 'Divers (câbles, fixations, frais de port)', qte: 1, pu: PRIX_DIVERS, total: PRIX_DIVERS });
+  return lignes;
+}
 
 /**
  * Construit le dossier PDF à partir d'un résultat de /api/relief/plan-commune (voir server.js, clé « dossier »
@@ -126,8 +149,47 @@ function construireDossierCommune(d) {
     if (doc.y > doc.page.height - 160) doc.addPage();
     encadre('Rappel', "Ce réseau radio est un moyen de communication complémentaire pour l'organisation du PCS : il ne remplace en aucun cas les numéros d'urgence (112, 18, 15, 17) ni les moyens de secours officiels.", '#9f1239');
 
-    titre('6. Matériel');
-    para("Matériel indicatif (relais LoRa, alimentation solaire ou secteur, mât ou support) : voir le dossier de présentation générale « Meshtastic pour votre commune » remis par ailleurs, qui détaille les coûts et le matériel par type de site.");
+    // ---- 6. Budget prévisionnel ----------------------------------------------------------------------------
+    if (doc.y > doc.page.height - 200) doc.addPage();
+    titre('6. Budget prévisionnel (relais)');
+    const budget = lignesBudget(d.sites);
+    if (!budget.length) {
+      para("Aucun relais proposé par cette étude : pas de budget à chiffrer ici.");
+    } else {
+      const colB = [['Poste', 260], ['Qté', 40], ['Prix unitaire', 90], ['Total', 80]];
+      const xDep = doc.x;
+      let y = doc.y;
+      doc.fontSize(9).font('Helvetica-Bold').fillColor(COULEUR_TEXTE);
+      let x = xDep;
+      for (const [nom, w] of colB) { doc.text(nom, x, y, { width: w }); x += w; }
+      y += 14;
+      doc.moveTo(xDep, y - 2).lineTo(xDep + largeurUtile, y - 2).strokeColor('#9aa5b1').lineWidth(0.75).stroke();
+      doc.font('Helvetica').fontSize(9.5);
+      let totalGeneral = 0;
+      for (const l of budget) {
+        totalGeneral += l.total;
+        x = xDep;
+        const cellules = [l.poste, String(l.qte), fmtEuros(l.pu), fmtEuros(l.total)];
+        let hauteurMax = 12;
+        cellules.forEach((t, i) => { const h = doc.heightOfString(t, { width: colB[i][1] }); if (h > hauteurMax) hauteurMax = h; });
+        cellules.forEach((t, i) => { doc.text(t, x, y, { width: colB[i][1] }); x += colB[i][1]; });
+        y += hauteurMax + 6;
+      }
+      doc.moveTo(xDep, y).lineTo(xDep + largeurUtile, y).strokeColor('#9aa5b1').lineWidth(0.75).stroke();
+      y += 6;
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(COULEUR_TITRE);
+      doc.text('Total général (relais)', xDep, y, { width: colB[0][1] + colB[1][1] });
+      doc.text(fmtEuros(totalGeneral), xDep + colB[0][1] + colB[1][1] + colB[2][1], y, { width: colB[3][1] });
+      y += 16;
+      doc.x = xDep;
+      doc.y = y;
+      doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(COULEUR_DOUX)
+        .text('Prix indicatifs TTC en ligne, hors installation et hors intervention en hauteur (mât, pylône, toiture).', xDep, y, { width: largeurUtile });
+      doc.x = xDep;
+      doc.moveDown(0.4);
+    }
+    doc.x = 50;
+    para("Ce chiffrage ne porte que sur les relais ci-dessus : le matériel de dotation (terminaux, cartes de poche pour les équipes du PCS) n'entre pas dans le périmètre de cette étude de couverture — voir le dossier de présentation générale « Meshtastic pour votre commune » remis par ailleurs, qui détaille ce matériel et ses coûts.", { width: largeurUtile });
 
     doc.fontSize(8).fillColor(COULEUR_DOUX).font('Helvetica')
       .text('Document produit par la carte live Meshtastic/MeshCore du réseau radioamateur de la Haute-Loire — étude à usage interne du plan communal de sauvegarde.', 50, doc.page.height - 40, { width: largeurUtile, align: 'center' });
