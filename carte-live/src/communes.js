@@ -65,13 +65,27 @@ function creerCommunes(dossier, journal) {
     return r.json();
   }
 
-  // Recherche par nom (autocomplétion) ou par code INSEE exact ; renvoie au plus 12 résultats, les plus peuplés d'abord
+  // Recherche par nom (autocomplétion), par code INSEE exact, ou par code postal (un code postal couvre souvent
+  // plusieurs communes, ex. 43700 = Coubon + Brives-Charensac + ... ; renvoyées triées par population). Le code
+  // INSEE et le code postal ont tous deux 5 chiffres : si le code INSEE ne correspond à rien, on retente en code
+  // postal avant d'abandonner.
+  const RE_POSTAL = /^\d{5}$/;
   async function rechercher(q) {
     const texte = String(q || '').trim();
     if (texte.length < 2) return [];
     const champs = 'nom,code,codeDepartement,centre,population';
-    const url = RE_CODE.test(texte)
-      ? `${BASE}/communes/${texte.toUpperCase()}?fields=${champs}`
+    if (RE_CODE.test(texte)) {
+      try {
+        const j = await appeler(`${BASE}/communes/${texte.toUpperCase()}?fields=${champs}`);
+        const liste = Array.isArray(j) ? j : [j];
+        return liste.filter(Boolean).map((c) => ({ code: c.code, nom: c.nom, codeDepartement: c.codeDepartement, population: c.population || null, centre: c.centre ? { lat: c.centre.coordinates[1], lon: c.centre.coordinates[0] } : null }));
+      } catch (e) {
+        // Code INSEE inconnu : peut-être un code postal (ex. 43700) plutôt qu'un code commune (ex. 43076) — on retente.
+        if (!RE_POSTAL.test(texte)) { journal('[Communes] recherche :', e.message); return []; }
+      }
+    }
+    const url = RE_POSTAL.test(texte)
+      ? `${BASE}/communes?codePostal=${texte}&fields=${champs}&boost=population&limit=12`
       : `${BASE}/communes?nom=${encodeURIComponent(texte)}&fields=${champs}&boost=population&limit=12`;
     let j;
     try { j = await appeler(url); } catch (e) { journal('[Communes] recherche :', e.message); return []; }

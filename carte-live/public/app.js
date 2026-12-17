@@ -5013,8 +5013,9 @@ async function etudierCommune(code, opts = {}) {
   z.innerHTML = `<h2>🏘️ Étude de couverture</h2><div class="alerte info-lecture"><span class="sablier"></span> Recherche de la commune, son contour, puis la couverture de chaque point haut… (quelques secondes à une minute)</div>`;
   const hs = Number(($('#plan-hs') || {}).value) || 6;
   const altmax = Number(($('#plan-altmax') || {}).value) || null;
+  const densifier = $('#commune-densifier') ? $('#commune-densifier').checked : false;
   let r;
-  try { r = await postJson('/api/relief/plan-commune', { code, objectif, max, acces, reseau, realiste, hs, altmax }); } catch (e) { z.innerHTML = `<h2>🏘️ Étude de couverture</h2><div class="vide">${esc(e.message)}</div>`; return; }
+  try { r = await postJson('/api/relief/plan-commune', { code, objectif, max, acces, reseau, realiste, hs, altmax, densifier }); } catch (e) { z.innerHTML = `<h2>🏘️ Étude de couverture</h2><div class="vide">${esc(e.message)}</div>`; return; }
   const co = r.commune, nom = co.nom;
   if (etat.coucheCouverture) etat.coucheCouverture.remove();
   const g = L.layerGroup().addTo(carte);
@@ -5024,11 +5025,12 @@ async function etudierCommune(code, opts = {}) {
   if (co.polygones && co.polygones.length) carte.fitBounds(L.latLngBounds(co.polygones.flat()).pad(0.15), { maxZoom: 13 });
   const e2 = r.emprise;
   L.imageOverlay(r.image, [[e2.sud, e2.ouest], [e2.nord, e2.est]], { opacity: 0.75, pane: 'couverture', className: 'pixelise' }).addTo(g);
-  r.sites.forEach((x) => L.marker([x.lat, x.lon], { icon: L.divIcon({ className: `relais-a-installer role-${x.role || 'vallee'}`, html: `<div class="epingle"><b>${x.rang}</b></div>`, iconSize: [34, 44], iconAnchor: [17, 42] }), pane: 'traces', zIndexOffset: 900 })
-    .bindTooltip(`<b>${x.rang} · ${esc(nomSommet(x))}</b> — ${esc(x.roleNom || '')}<br>${x.alt} m${x.commune ? ' · ' + esc(x.commune) : ''}<br>+${x.gainKm2} km² · cumul ${fmt(x.totalPct, 1, ' %')}`, { className: 'info' }).addTo(g));
+  r.sites.forEach((x) => L.marker([x.lat, x.lon], { icon: L.divIcon({ className: `relais-a-installer role-${x.role || 'vallee'}${x.densification ? ' densification' : ''}`, html: `<div class="epingle"><b>${x.rang}</b></div>`, iconSize: [34, 44], iconAnchor: [17, 42] }), pane: 'traces', zIndexOffset: 900 })
+    .bindTooltip(`<b>${x.rang} · ${esc(nomSommet(x))}</b> — ${esc(x.roleNom || '')}${x.densification ? ' · 🔁 redondance' : ''}<br>${x.alt} m${x.commune ? ' · ' + esc(x.commune) : ''}<br>+${x.gainKm2} km² · cumul ${fmt(x.totalPct, 1, ' %')}`, { className: 'info' }).addTo(g));
   r.sites.forEach((x) => (x.alternatives || []).forEach((o, j) => L.marker([o.lat, o.lon], { icon: L.divIcon({ className: 'sommet plan existant-relier', html: `<span>${x.rang}${String.fromCharCode(97 + j)}</span>`, iconSize: [26, 22], iconAnchor: [13, 11] }), pane: 'traces', zIndexOffset: 700 })
     .bindTooltip(`<b>${x.rang}${String.fromCharCode(97 + j)} · ${esc(nomSommet(o))}</b> (à la place du site ${x.rang})<br>${o.alt} m${o.commune ? ' · ' + esc(o.commune) : ''}<br>+${o.gainKm2} km² au lieu de +${x.gainKm2} km²${o.acces ? '<br>' + ACCES[o.acces.type].icone + ' ' + ACCES[o.acces.type].nom : ''}`, { className: 'info' }).addTo(g)));
   const nomAcces = { tous: 'tous les points hauts', voiture: 'accessibles en voiture', '4x4': 'accessibles en 4×4 ou voiture', pied: 'accessibles à pied, en 4×4 ou voiture' }[r.filtreAcces];
+  const baseN = r.sites.length - (r.densification || 0);
   z.innerHTML = `<h2>🏘️ ${esc(nom)}</h2>
     <div class="alerte attention">⚠ Étude automatique basée sur un modèle numérique de terrain public (IGN RGE ALTI) — à valider par un test de terrain avant toute installation. Le taux de couverture est un indicateur, pas une garantie : la végétation et le bâti ne sont pas finement modélisés.</div>
     <div class="ident">${co.population ? fmt(co.population, 0) + ' habitants · ' : ''}${co.surfaceKm2 ? co.surfaceKm2 + ' km² officiels (' + r.surfaceZoneKm2 + ' km² étudiés)' : r.surfaceZoneKm2 + ' km²'} · objectif ${r.objectifPct} % · au plus ${r.max} sites · ${esc(nomAcces)}${r.altMax != null ? ` · altitude ≤ ${r.altMax} m` : ''} · ${r.avecReseau ? `avec le réseau actuel (${r.reseau.length} relais à portée)` : 'sans le réseau actuel'}</div>
@@ -5037,10 +5039,10 @@ async function etudierCommune(code, opts = {}) {
     ${co.anneauxEcartes ? `<div class="alerte attention">${co.anneauxEcartes} partie${co.anneauxEcartes > 1 ? 's' : ''} isolée${co.anneauxEcartes > 1 ? 's' : ''} du territoire communal (îlot, enclave) n’${co.anneauxEcartes > 1 ? 'ont' : 'a'} pas pu être étudiée${co.anneauxEcartes > 1 ? 's' : ''} dans cette première version.</div>` : ''}
     <div class="barre-couv"><i style="width:${r.departPct}%" class="actuel"></i><i style="width:${Math.max(0, r.finalPct - r.departPct)}%" class="ajout"></i></div>
     ${avertissementSites()}
-    <div class="alerte ${r.atteint ? 'info-lecture' : 'attention'}">Réseau actuel : <b>${fmt(r.departPct, 1, ' %')}</b> de la commune. ${r.sites.length ? `Avec ${r.sites.length} site${r.sites.length > 1 ? 's' : ''} : <b>${fmt(r.finalPct, 1, ' %')}</b>${r.atteint ? ' ✔' : ' (objectif non atteint avec ces critères)'}.` : r.atteint ? 'Objectif déjà atteint.' : 'Aucun point haut candidat n’améliore la couverture avec ces critères.'}</div>
-    ${r.sites.map((x) => `<div class="proposition etape-relier nouveau">
-      <div class="entete-prop"><span class="lettre">${x.rang}</span><b>${esc(nomSommet(x))}</b><span class="marge">+${x.gainKm2} km² · ${fmt(x.totalPct, 1, ' %')}</span></div>
-      <div class="meta-longue">${esc(x.roleNom || '')} · ${x.alt} m${x.commune ? ' · ' + esc(x.commune) : ''}</div>
+    <div class="alerte ${r.atteint ? 'info-lecture' : 'attention'}">Réseau actuel : <b>${fmt(r.departPct, 1, ' %')}</b> de la commune. ${baseN ? `Avec ${baseN} site${baseN > 1 ? 's' : ''} : <b>${fmt(r.finalPct, 1, ' %')}</b>${r.atteint ? ' ✔' : ' (objectif non atteint avec ces critères)'}.` : r.atteint ? 'Objectif déjà atteint.' : 'Aucun point haut candidat n’améliore la couverture avec ces critères.'}${r.densification ? ` <b>${r.densification}</b> site${r.densification > 1 ? 's' : ''} de plus proposé${r.densification > 1 ? 's' : ''} pour renforcer la résilience du maillage (redondance), même l’objectif atteint.` : densifier && r.atteint ? ' Aucun site supplémentaire n’apporte de redondance utile avec ces critères.' : ''}</div>
+    ${r.sites.map((x) => `<div class="proposition etape-relier nouveau${x.densification ? ' densification' : ''}">
+      <div class="entete-prop"><span class="lettre">${x.rang}</span><b>${esc(nomSommet(x))}</b><span class="marge">${x.densification ? '🔁 redondance ' : ''}+${x.gainKm2} km² · ${fmt(x.totalPct, 1, ' %')}</span></div>
+      <div class="meta-longue">${esc(x.roleNom || '')}${x.densification ? ' · relais de secours (maillage)' : ''} · ${x.alt} m${x.commune ? ' · ' + esc(x.commune) : ''}</div>
       <div class="meta-longue">Accès : ${texteAcces(x.acces)}</div>
       ${x.realisme ? `<div class="meta-longue">Site : ${texteRealisme(x.realisme)}</div>` : ''}
       ${blocCoords(x.lat, x.lon, { alt: x.alt, couv: { nom: `${x.rang} · ${nomSommet(x)}`, h: (r.parametres && r.parametres.hs) || 6 } })}
@@ -5320,7 +5322,8 @@ async function rendreSites() {
     <details class="bloc-plan pli-plan" id="bloc-commune" ${pliPlan('bloc-commune')}>
       <summary><h3>🏘️ Étude de couverture par commune</h3><small>pour le volet radio d’un plan communal de sauvegarde (PCS)</small></summary>
       <p class="note">Cherchez une commune : son contour officiel sert de zone à étudier (mêmes critères que ci-dessus). Les sites proposés sont repérés hub bourg, relais plateau ou relais vallée, à titre indicatif.</p>
-      <div class="champ-recherche-commune"><input id="commune-recherche" placeholder="Nom de la commune ou code INSEE (ex. Saint-Vincent, 43230)" autocomplete="off"><ul id="commune-resultats" class="resultats-lieu" hidden></ul></div>
+      <div class="champ-recherche-commune"><input id="commune-recherche" placeholder="Nom de la commune, code postal ou code INSEE (ex. Saint-Vincent, 43800)" autocomplete="off"><ul id="commune-resultats" class="resultats-lieu" hidden></ul></div>
+      <label class="case" title="Continue à proposer des sites même quand l’objectif de couverture est déjà atteint, pour qu’une panne de relais ne fasse pas perdre la couverture"><input type="checkbox" id="commune-densifier"> 🔁 Renforcer le maillage (relais de secours même si l’objectif est déjà atteint)</label>
     </details>
     <details class="bloc-plan pli-plan" id="bloc-budget" ${pliPlan('bloc-budget')}>
       <summary><h3>💶 Plan à budget</h3><small>« j’ai de quoi poser N relais : où les mettre ? »</small></summary>

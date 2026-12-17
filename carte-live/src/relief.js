@@ -750,6 +750,56 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     }
     return choisis;
   }
+  // Incrémente un compteur de redondance (1 octet par cellule, plafonné à 255) pour chaque cellule couverte par
+  // le bitmask donné — sert à distinguer les cellules couvertes par un seul relais (point de défaillance unique)
+  // de celles couvertes par plusieurs, en vue de la densification du maillage.
+  function incrementerCompteur(compteur, bits) {
+    for (let w = 0; w < bits.length; w++) {
+      let x = bits[w];
+      while (x) {
+        const bas = x & -x;
+        const idx = w * 32 + (31 - Math.clz32(bas));
+        if (compteur[idx] < 255) compteur[idx]++;
+        x &= x - 1;
+      }
+    }
+  }
+  // Sélection gloutonne en mode « densification / redondance » : contrairement à planGlouton, qui maximise la
+  // surface nouvellement couverte (et s'arrête donc dès que tout est déjà couvert), celle-ci maximise, à chaque
+  // étape, le nombre de cellules à redondance insuffisante (compteur === 1, donc couvertes par un seul relais ou
+  // site déjà choisi) qu'un candidat ferait passer à compteur >= 2. Objectif : proposer des relais de secours qui
+  // renforcent la résilience du maillage (la panne d'un relais ne fait plus perdre la couverture), même quand
+  // l'objectif de couverture de base est déjà atteint. S'arrête quand plus aucun candidat n'apporte de redondance
+  // significative (gainMin), ou à max sites.
+  function planRedondance(couvertures, compteur, exclus, min, { max = 8, gainMin = 4, realiste = false, altMax = null } = {}) {
+    const choisis = [];
+    for (let etape = 0; etape < max; etape++) {
+      let meilleur = null, gainMax = 0, frMeilleur = 1;
+      for (const c of couvertures) {
+        if (!accessible(c.s, min)) continue;
+        if (altMax != null && c.s.alt > altMax) continue;
+        const fr = facteurRealisme(sommets[c.s.id] || c.s, realiste);
+        if (!fr) continue;
+        if (choisis.some((x) => distanceM(x.s, c.s) < 4000) || exclus.some((n) => distanceM(n, c.s) < 2000)) continue;
+        let g = 0;
+        for (let w = 0; w < c.bits.length; w++) {
+          let x = c.bits[w];
+          while (x) {
+            const bas = x & -x;
+            const idx = w * 32 + (31 - Math.clz32(bas));
+            if (compteur[idx] === 1) g++;
+            x &= x - 1;
+          }
+        }
+        if (g * fr > gainMax * frMeilleur) { gainMax = g; meilleur = c; frMeilleur = fr; }
+      }
+      if (!meilleur || gainMax < gainMin) break;
+      incrementerCompteur(compteur, meilleur.bits);
+      choisis.push({ s: meilleur.s, gain: gainMax });
+      exclus.push(meilleur.s); // un site de densification ne doit pas en recouvrir un autre à moins de 2 km
+    }
+    return choisis;
+  }
   // Plan pour couvrir le département : objectif en %, nombre maximal de sites, niveau d'accès exigé
   function planDepartement({ objectifPct = 95, max = 15, acces: filtre = null, avecReseau = true, realiste = false, altMax = null } = {}) {
     if (!dernierCalcul) return null;
@@ -803,7 +853,7 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     }
     return false;
   }
-  async function planZone({ polygone, polygones, objectifPct = 95, max = 10, acces: filtre = null, avecReseau = true, realiste = false, hs = null, altMax = null } = {}) {
+  async function planZone({ polygone, polygones, objectifPct = 95, max = 10, acces: filtre = null, avecReseau = true, realiste = false, hs = null, altMax = null, densifier = false } = {}) {
     if (etat.mnt !== 'pret') throw new Error('relief pas encore chargé : réessayez dans une minute');
     // Une ou plusieurs zones (la réunion est étudiée comme un seul secteur)
     const brutes = Array.isArray(polygones) && polygones.length ? polygones : [polygone];
@@ -862,15 +912,32 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     const rLat = P.rayonMax / M_PAR_DEG, rLon = P.rayonMax / (M_PAR_DEG * Math.cos(latMoy));
     const existants = avecReseau ? fournisseurs.noeudsReseau().filter((n) => n.lat >= bb.sud - rLat && n.lat <= bb.nord + rLat && n.lon >= bb.ouest - rLon && n.lon <= bb.est + rLon && celle(n.lat, n.lon) >= 0) : [];
     const deja = new Uint32Array(mots);
-    for (const n of existants) { const c = couvrir(n, Pinstallation(P, n), 1080); for (let w = 0; w < mots; w++) deja[w] |= c.bits[w]; await pause(); }
+    const bitsExistants = []; // bits par relais existant (gardés pour le compteur de redondance, pas seulement l'union)
+    for (const n of existants) { const c = couvrir(n, Pinstallation(P, n), 1080); bitsExistants.push(c.bits); for (let w = 0; w < mots; w++) deja[w] |= c.bits[w]; await pause(); }
     const depart = compter(deja);
     const min = niveauMin(filtre);
     const cible = Math.ceil((Math.min(100, Math.max(10, objectifPct)) / 100) * nb);
-    const choisis = planGlouton(couvertures, deja, existants, min, { max: Math.min(30, Math.max(1, max)), cible, gainMin: 4, realiste, alternatives: 3, altMax });
+    const maxBase = Math.min(30, Math.max(1, max));
+    const choisis = planGlouton(couvertures, deja, existants, min, { max: maxBase, cible, gainMin: 4, realiste, alternatives: 3, altMax });
     const finale = choisis.length ? choisis[choisis.length - 1].total : depart;
-    // Image sur le rectangle de la zone : bleu déjà couvert, turquoise apporté, rouge non couvert
+    // Mode densification : une fois l'objectif de base atteint (ou même sans l'être), on continue avec un critère
+    // différent — proposer des sites qui transforment des cellules à redondance insuffisante (un seul relais) en
+    // cellules couvertes par au moins deux relais indépendants, pour renforcer la résilience du maillage.
+    let densifs = [];
+    if (densifier) {
+      const maxDensif = Math.max(0, maxBase - choisis.length);
+      if (maxDensif > 0) {
+        const compteur = new Uint8Array(nb);
+        for (const bits of bitsExistants) incrementerCompteur(compteur, bits);
+        for (const c of choisis) { const cs = couvertures.find((x) => x.s.id === c.s.id); if (cs) incrementerCompteur(compteur, cs.bits); }
+        const exclus = existants.concat(choisis.map((c) => c.s));
+        densifs = planRedondance(couvertures, compteur, exclus, min, { max: maxDensif, gainMin: 4, realiste, altMax });
+      }
+    }
+    // Image sur le rectangle de la zone : bleu déjà couvert, turquoise apporté (objectif + densification), rouge non couvert
     const cumul = Uint32Array.from(deja);
     for (const c of choisis) { const cs = couvertures.find((x) => x.s.id === c.s.id); if (cs) for (let w = 0; w < mots; w++) cumul[w] |= cs.bits[w]; }
+    for (const c of densifs) { const cs = couvertures.find((x) => x.s.id === c.s.id); if (cs) for (let w = 0; w < mots; w++) cumul[w] |= cs.bits[w]; }
     const larg = j1 - j0 + 1, haut = i1 - i0 + 1;
     const rgba = Buffer.alloc(larg * haut * 4);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -881,18 +948,31 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
       const c = deja[w] & b ? [96, 165, 250, 95] : cumul[w] & b ? [62, 230, 196, 140] : [255, 92, 108, 80];
       rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = c[3];
     }
+    // Pour les sites de densification, on poursuit le cumul de couverture (certains apportent aussi un peu de
+    // surface neuve, en plus de la redondance) afin de donner un totalPct cohérent avec les sites de base.
+    const cumulDensif = Uint32Array.from(deja);
+    for (const c of choisis) { const cs = couvertures.find((x) => x.s.id === c.s.id); if (cs) for (let w = 0; w < mots; w++) cumulDensif[w] |= cs.bits[w]; }
+    const siteVers = (c, k, extra) => {
+      const sm = sommets[c.s.id] || c.s;
+      return { rang: k + 1, id: c.s.id, nom: c.s.nom, commune: sm.commune || c.s.commune, lat: c.s.lat, lon: c.s.lon, alt: c.s.alt, acces: sm.acces || null, realisme: sm.realisme || null,
+        gainKm2: Math.round(c.gain * aireCelleKm2), totalPct: +((c.total / nb) * 100).toFixed(1),
+        alternatives: (c.alternatives || []).map((a) => { const sa = sommets[a.s.id] || a.s; return { id: a.s.id, nom: a.s.nom, commune: sa.commune || a.s.commune, lat: a.s.lat, lon: a.s.lon, alt: a.s.alt, acces: sa.acces || null, realisme: sa.realisme || null, gainKm2: Math.round(a.gain * aireCelleKm2), partPct: Math.round((a.gain / c.gain) * 100) }; }),
+        ...extra };
+    };
+    const sitesBase = choisis.map((c, k) => siteVers(c, k));
+    const sitesDensif = densifs.map((c, k) => {
+      const cs = couvertures.find((x) => x.s.id === c.s.id);
+      if (cs) for (let w = 0; w < mots; w++) cumulDensif[w] |= cs.bits[w];
+      return siteVers({ ...c, total: compter(cumulDensif) }, choisis.length + k, { densification: true });
+    });
     return {
       zone: true, zones: polys.length, objectifPct, max, filtreAcces: filtre || 'tous', altMax: altMax ?? null, avecReseau, realiste, realismeEtat: realisme.etat(), accesEtat: acces.etat(),
+      densifier, densification: densifs.length,
       candidats: couvertures.filter((c) => accessible(c.s, min) && (altMax == null || c.s.alt <= altMax)).length,
       surfaceZoneKm2: Math.round(nb * aireCelleKm2), horsReliefKm2: horsRelief,
       departPct: +((depart / nb) * 100).toFixed(1), finalPct: +((finale / nb) * 100).toFixed(1), atteint: finale >= cible,
       reseau: existants.map((n) => ({ nom: n.nom, lat: n.lat, lon: n.lon })),
-      sites: choisis.map((c, k) => {
-        const sm = sommets[c.s.id] || c.s;
-        return { rang: k + 1, id: c.s.id, nom: c.s.nom, commune: sm.commune || c.s.commune, lat: c.s.lat, lon: c.s.lon, alt: c.s.alt, acces: sm.acces || null, realisme: sm.realisme || null,
-          gainKm2: Math.round(c.gain * aireCelleKm2), totalPct: +((c.total / nb) * 100).toFixed(1),
-          alternatives: (c.alternatives || []).map((a) => { const sa = sommets[a.s.id] || a.s; return { id: a.s.id, nom: a.s.nom, commune: sa.commune || a.s.commune, lat: a.s.lat, lon: a.s.lon, alt: a.s.alt, acces: sa.acces || null, realisme: sa.realisme || null, gainKm2: Math.round(a.gain * aireCelleKm2), partPct: Math.round((a.gain / c.gain) * 100) }; }) };
-      }),
+      sites: [...sitesBase, ...sitesDensif],
       parametres: { preset: P.preset, hs: P.hs, ht: P.ht, env: P.env, rayonKm: P.rayonMax / 1000 },
       image: png(larg, haut, rgba),
       emprise: { sud: latDe(i0) - pasLat / 2, nord: latDe(i1) + pasLat / 2, ouest: lonDe(j0) - pasLon / 2, est: lonDe(j1) + pasLon / 2 },

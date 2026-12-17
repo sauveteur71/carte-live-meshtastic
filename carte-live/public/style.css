@@ -901,6 +901,9 @@ body[data-reseau="meshcore"] #sources .ligne:not(#ligne-mc):not(#ligne-broker) {
 .relais-a-installer.role-bourg .epingle { background: #fbbf24; }
 .relais-a-installer.role-plateau .epingle { background: #a78bfa; }
 .relais-a-installer.role-vallee .epingle { background: #a3e635; }
+/* Site de densification (renforcement du maillage, redondance) : même rôle mais liseré pointillé distinctif */
+.relais-a-installer.densification .epingle { border-style: dashed; border-color: #38bdf8; }
+.proposition.densification { border-left-color: #38bdf8; border-left-style: dashed; }
 .champ-recherche-commune { position: relative; margin: 6px 0 10px; }
 .champ-recherche-commune input { width: 100%; box-sizing: border-box; background: var(--fond); border: 1px solid var(--bord); border-radius: 8px; padding: 7px 10px; color: var(--texte); }
 .champ-recherche-commune .resultats-lieu { position: absolute; z-index: 5; width: 100%; box-sizing: border-box; }

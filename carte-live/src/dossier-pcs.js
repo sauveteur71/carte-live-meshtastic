@@ -80,7 +80,17 @@ function construireDossierCommune(d) {
     // ---- 2. Résultat de l'étude -----------------------------------------------------------------------------
     titre('2. Couverture radio estimée');
     para(`Réseau actuel : ${fmtNb(d.departPct)} % de la commune couverte.`);
-    para(`Avec les ${d.sites.length} site${d.sites.length > 1 ? 's' : ''} proposé${d.sites.length > 1 ? 's' : ''} ci-dessous : ${fmtNb(d.finalPct)} % — objectif visé ${d.objectifPct} % (${d.atteint ? 'atteint' : 'non atteint avec ces critères'}).`);
+    // d.sites mélange les sites pour atteindre l'objectif de base et, le cas échéant, les sites de densification
+    // (renforcement du maillage) ajoutés à la suite — d.densification en donne le nombre.
+    const baseN = d.sites.length - (d.densification || 0);
+    if (baseN) {
+      para(`Avec les ${baseN} site${baseN > 1 ? 's' : ''} proposé${baseN > 1 ? 's' : ''} ci-dessous : ${fmtNb(d.finalPct)} % — objectif visé ${d.objectifPct} % (${d.atteint ? 'atteint' : 'non atteint avec ces critères'}).`);
+    } else if (d.atteint) {
+      para(`Objectif déjà atteint par le réseau actuel (${fmtNb(d.departPct)} % ≥ objectif visé ${d.objectifPct} %) : aucun site n'était nécessaire pour l'atteindre.`);
+    }
+    if (d.densification) {
+      para(`${d.densification} site${d.densification > 1 ? 's' : ''} supplémentaire${d.densification > 1 ? 's' : ''} proposé${d.densification > 1 ? 's' : ''} pour renforcer la résilience du maillage (redondance) : la panne d'un seul relais ne doit pas faire perdre la couverture.`);
+    }
     // Note : planZone() ne renvoie pas de marge de sécurité dédiée (contrairement à planDepartement) — on s'en tient
     // donc au préréglage, aux pertes d'environnement et à la portée maximale réellement utilisés pour cette étude.
     if (d.parametres) para(`Préréglage radio : ${d.parametres.preset}, pertes d'environnement ${d.parametres.env} dB, portée maximale étudiée ${d.parametres.rayonKm} km.`, { oblique: true });
@@ -118,7 +128,7 @@ function construireDossierCommune(d) {
         if (y > doc.page.height - 90) { doc.addPage(); y = doc.y; }
         x = xDep;
         const cellules = [
-          String(s.rang), nomSite(s) + (s.commune ? `\n${s.commune}` : ''), ROLES[s.role] || '—', `${s.alt} m`,
+          String(s.rang), nomSite(s) + (s.commune ? `\n${s.commune}` : ''), (ROLES[s.role] || '—') + (s.densification ? ' (secours)' : ''), `${s.alt} m`,
           `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`, `+${s.gainKm2} km²\ncumul ${fmtNb(s.totalPct)} %`,
         ];
         let hauteurMax = 10;

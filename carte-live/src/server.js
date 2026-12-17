@@ -1181,7 +1181,7 @@ app.post('/api/relief/plan-commune', async (req, res) => {
   try {
     // même correction que /api/relief/plan-zone : b.altmax peut valoir null explicitement (pas de limite saisie)
     const altMax = b.altmax != null && Number.isFinite(Number(b.altmax)) ? Number(b.altmax) : null;
-    const r = await RR.planZone({ polygones: c.polygones, objectifPct: Number(b.objectif) || 95, max: Number(b.max) || 10, acces: filtre, avecReseau: b.reseau !== false, realiste: !!b.realiste, hs: b.hs, altMax });
+    const r = await RR.planZone({ polygones: c.polygones, objectifPct: Number(b.objectif) || 95, max: Number(b.max) || 10, acces: filtre, avecReseau: b.reseau !== false, realiste: !!b.realiste, hs: b.hs, altMax, densifier: !!b.densifier });
     const id = crypto.randomBytes(6).toString('hex');
     const altBrute = c.centre ? RR.altitude(c.centre.lat, c.centre.lon) : NaN;
     const altCentre = Number.isNaN(altBrute) ? null : altBrute;
@@ -1193,7 +1193,7 @@ app.post('/api/relief/plan-commune', async (req, res) => {
       image: r.image,
       dossier: {
         date: Date.now(), commune: communeInfo, surfaceZoneKm2: communeInfo.surfaceKm2 ?? null,
-        departPct: r.departPct, finalPct: r.finalPct, objectifPct: r.objectifPct, atteint: r.atteint,
+        departPct: r.departPct, finalPct: r.finalPct, objectifPct: r.objectifPct, atteint: r.atteint, densification: r.densification,
         parametres: r.parametres, image: r.image, sites: r.sites,
       },
     });
