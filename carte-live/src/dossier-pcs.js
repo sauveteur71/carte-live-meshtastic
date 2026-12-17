@@ -186,6 +186,15 @@ function construireDossierCommune(d) {
       doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(COULEUR_DOUX)
         .text('Prix indicatifs TTC en ligne, hors installation et hors intervention en hauteur (mât, pylône, toiture).', xDep, y, { width: largeurUtile });
       doc.x = xDep;
+      doc.moveDown(0.5);
+      // Distinction investissement / fonctionnement (reprise du dossier de présentation générale) : le montant
+      // ci-dessus est un achat unique, pas un abonnement — point important pour une commune qui chiffre son PCS.
+      doc.x = 50;
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor(COULEUR_TEXTE)
+        .text("Ce montant correspond à l'investissement initial (achat du matériel). ", 50, doc.y, { width: largeurUtile, continued: true })
+        .font('Helvetica')
+        .text("Le fonctionnement est ensuite à coût zéro : aucun abonnement, aucune licence, aucun frais de communication récurrent — le réseau fonctionne en radio libre (bande ISM 868 MHz), sans passer par un opérateur téléphonique ou une box internet. Seule la batterie d'un relais est à prévoir en remplacement tous les 3 à 5 ans.");
+      doc.x = 50;
       doc.moveDown(0.4);
     }
     doc.x = 50;
