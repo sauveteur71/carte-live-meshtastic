@@ -105,6 +105,15 @@ const REPERES = {
   acces: { nom: 'Accès des secours', icone: '🚒', couches: true },
   danger: { nom: 'Danger', icone: '⛔', couches: true },
 };
+// Matériel radio que la commune souhaite (chiffrage du dossier PCS, voir dossier-pcs.js : lignesBudgetManuel) —
+// décrit à la main par le responsable PCS, en plus (ou à la place) des sites proposés par l'algorithme de couverture.
+const CATEGORIES_MATERIEL = {
+  'solaire-compact': 'Nœud solaire (compact)',
+  'solaire-renforce': 'Nœud solaire (renforcé + antenne)',
+  tracker: 'Tracker agent',
+  'fixe-secteur': 'Nœud fixe secteur',
+};
+const MATERIEL_MAX = 50;
 const PRIORITES = { 1: 'Urgente', 2: 'Normale', 3: 'Peut attendre' };
 // État apparent de la victime, tel qu'on le dit à la radio (DPS) : ni nom ni information médicale nominative
 const ETATS_VICTIME = { consciente: 'consciente', 'inconsciente-respire': 'inconsciente, respire', 'ne-respire-pas': 'inconsciente, ne respire pas', saignement: 'saignement important', 'detresse-respiratoire': 'détresse respiratoire', inconnu: 'état inconnu' };
@@ -270,6 +279,8 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
   // Canal du module de la carte réservé à l'espace par l'administrateur de la carte (son nom) ; utilisable s'il
   // existe encore sur le module
   const canalAttribue = () => lire('canal') || null;
+  const communeInsee = () => lire('communeInsee') || null;
+  const materiel = () => json('materiel', []);
   function canalReserve() {
     const nom = canalAttribue();
     if (!nom || !radio || !radio.canaux) return null;
@@ -309,6 +320,21 @@ function ouvrirEspace(fichier, code, ctx, creation = null) {
       const v = txt(b.communeInsee, 5).toUpperCase();
       if (v && !/^(\d{2}|2[AB])\d{3}$/.test(v)) throw new Error('Code INSEE de commune invalide (ex. 43157)');
       ecrire('communeInsee', v || null);
+    }
+    // Matériel souhaité par la commune (décrit à la main) : liste de lignes { categorie, qte, lieu } — voir
+    // CATEGORIES_MATERIEL et lignesBudgetManuel (dossier-pcs.js) qui en tire le chiffrage du dossier PCS.
+    if (b.materiel !== undefined) {
+      const brut = Array.isArray(b.materiel) ? b.materiel : [];
+      if (brut.length > MATERIEL_MAX) throw new Error(`${MATERIEL_MAX} lignes de matériel au plus`);
+      const lignes = brut.map((x) => {
+        const categorie = CATEGORIES_MATERIEL[(x || {}).categorie] ? x.categorie : null;
+        if (!categorie) throw new Error('Catégorie de matériel invalide');
+        const qte = Math.round(Number((x || {}).qte));
+        if (!(qte > 0 && qte <= 500)) throw new Error('Quantité invalide (1 à 500)');
+        const lieu = txt((x || {}).lieu, 80) || null;
+        return { categorie, qte, lieu };
+      });
+      ecrire('materiel', JSON.stringify(lignes));
     }
     touche();
     return { ok: true };
@@ -872,12 +898,12 @@ ${tableau(['Heure', 'Auteur', 'Type', 'Équipe', 'Texte', 'Radio'], mc.map((m) =
       rev, code, nom: lire('nom', code), genre: genre(), nomGenre: G().nom,
       moi: { id: compte.id, identifiant: compte.identifiant, responsable: estResponsable(compte), equipe: aff.equipe || null },
       listes: { equipes: G().equipes, interventions: G().interventions, etats: ETATS_EQUIPE, categories: genre() === 'dps' ? CATEGORIES_DPS : null, typesMc: TYPES_MC, priorites: PRIORITES, etatsVictime: genre() === 'dps' ? ETATS_VICTIME : null, reperes: genresReperes(),
-        organisations: [...G().organisations, ...ASSOCIATIONS] },
+        organisations: [...G().organisations, ...ASSOCIATIONS], materielCategories: genre() === 'pcs' ? CATEGORIES_MATERIEL : null },
       options: options(), catalogueOptions: estResponsable(compte) ? Object.fromEntries(optionsDuGenre().map(([k, o]) => [k, { nom: o.nom, aide: o.aide }])) : undefined,
       organisations: organisations(), reperes: reperes(), macros: macros(),
       canal: { nom: canalAttribue(), utilisable: !!canalReserve() && option('canal') },
       courriel: estResponsable(compte) ? { disponible: !!courriel && courriel.actif(), adresses: courriels() } : undefined,
-      evenement: ev, centre: centre(), communeInsee: lire('communeInsee') || null, conservationJours: Number(lire('conservation')) || 365,
+      evenement: ev, centre: centre(), communeInsee: communeInsee(), materiel: genre() === 'pcs' ? materiel() : undefined, conservationJours: Number(lire('conservation')) || 365,
       effectif: { prevu, categorie: cat, conforme: cat ? prevu >= cat.min && (cat.max == null || prevu <= cat.max) : null },
       equipes, interventions: q.interventions.all(Date.now() - 12 * 3600000),
       mainCourante: q.mainCourante.all(300).map((m) => (m.envoi != null ? { ...m, accuse: accuse(m) } : m)),
@@ -912,6 +938,7 @@ ${tableau(['Heure', 'Auteur', 'Type', 'Équipe', 'Texte', 'Radio'], mc.map((m) =
     code, comptes, decrire, reglages, definirNoeuds, noeudsAttribues, possedeNoeud: (n) => !!q.noeud.get(n >>> 0),
     attribuer, retirerNoeuds, attendre, retirerAttente, resoudreAttentes, lignesNoeuds, lignesAttentes, majOrganisation, organisations,
     canalAttribue, definirCanal: (nom) => { ecrire('canal', txt(nom, 40) || null); touche(); }, surCanalReserve,
+    communeInsee, materiel,
     majEquipe, changerEtat, trace, majIntervention: (iid, b, auteur) => majIntervention(iid, b, auteur),
     // Entrée saisie à la main (poste de coordination, responsable…) : alarme aussi si elle porte le marqueur 🆘 ou un mot-clé en tête
     ajouterMc: (b, compte) => ajouterMc(b, signature(compte), 'saisie', null, option('alarmes') && estAlerteMessage({ texte: b.texte }).alerte),
@@ -1129,8 +1156,24 @@ function creerSecours({ config, journal = () => {}, positionDe = () => null, nom
   setInterval(entretien, 6 * 3600000).unref();
   setTimeout(entretien, 90000).unref();
 
-  return { espace, lister, creer, modifier, supprimer, session, jeton, texteRecu, recu, selecteur, selecteurEspace, noeudsEspace, surCanalReserve: (evt) => !!espaceDuCanal(evt), resoudreAttentes, veilleRadio, entretien, GENRES, CATEGORIES_DPS,
+  // Matériel décrit à la main par un espace PCS pour une commune donnée (code INSEE) : utilisé par le dossier PDF
+  // de l'étude de couverture (voir server.js, /api/relief/plan-commune/:id/pdf) pour chiffrer selon ce que la
+  // commune souhaite vraiment plutôt que selon les seuls sites proposés par l'algorithme. Un espace de secours
+  // n'est consulté qu'en lecture ici (aucun contenu de main courante ni d'intervention n'en sort).
+  function materielPourCommune(codeInsee) {
+    const code = String(codeInsee || '').trim().toUpperCase();
+    if (!code) return null;
+    for (const e of espaces.values()) {
+      if (e.decrire().genre !== 'pcs') continue;
+      if (e.communeInsee() !== code) continue;
+      const m = e.materiel();
+      if (m && m.length) return m;
+    }
+    return null;
+  }
+
+  return { espace, lister, creer, modifier, supprimer, session, jeton, texteRecu, recu, selecteur, selecteurEspace, noeudsEspace, surCanalReserve: (evt) => !!espaceDuCanal(evt), resoudreAttentes, veilleRadio, entretien, GENRES, CATEGORIES_DPS, materielPourCommune,
     fermer: () => { for (const m of minuteries) clearInterval(m); for (const e of espaces.values()) e.fermer(); espaces.clear(); } };
 }
 
-module.exports = { creerSecours, numeroNoeud, idNoeud, GENRES, CATEGORIES_DPS, ASSOCIATIONS, OPTIONS, REPERES };
+module.exports = { creerSecours, numeroNoeud, idNoeud, GENRES, CATEGORIES_DPS, CATEGORIES_MATERIEL, ASSOCIATIONS, OPTIONS, REPERES };

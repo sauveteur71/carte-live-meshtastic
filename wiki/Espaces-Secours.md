@@ -96,6 +96,18 @@ Les points de rassemblement, eux, existent dans tous les espaces.
 
 Pour un espace de type **PCS**, le responsable peut indiquer le **code INSEE** de la commune dans **⚙️ Gestion › Commune du PCS**. Le bouton **📡 Étudier la couverture radio** ouvre alors, dans un nouvel onglet, l'[étude de couverture par commune](Couverture-et-sites#étude-de-couverture-par-commune) de la carte générale (contour officiel de la commune, relief IGN, sites de relais proposés). C'est un simple lien pratique : l'espace Secours reste cloisonné, rien n'y revient en retour, et consulter cet outil ne demande aucun compte sur la carte.
 
+### Matériel souhaité (chiffrage du dossier PCS)
+
+Toujours pour un espace **PCS**, juste sous la commune : **Matériel souhaité**. Le responsable y décrit, ligne par ligne, ce que la commune veut vraiment installer — avant même de lancer un chiffrage :
+
+- **Catégorie** : nœud solaire (compact ou renforcé + antenne), tracker agent (appareil portatif pour un pompier/bénévole de terrain), ou nœud fixe secteur (montage intérieur, mairie, salle des fêtes…) ;
+- **Quantité** ;
+- **Lieu d'installation** (facultatif) : surtout utile pour un nœud fixe secteur (« Mairie », « Salle des fêtes »), mais saisissable pour toute catégorie si vous voulez préciser un hameau par exemple.
+
+« + Ajouter une ligne » et le ✕ de chaque ligne permettent de construire la liste ; **Enregistrer** la sauvegarde, au même titre que la commune.
+
+Cette description, une fois enregistrée, est reprise automatiquement par le **dossier PDF** de l'étude de couverture radio (bouton « Exporter en dossier » depuis la carte générale, pour la même commune) : son budget prévisionnel chiffre alors exactement ce matériel (prix TTC indicatifs, hors installation), à la place du chiffrage automatique basé sur les seuls sites proposés par l'algorithme de couverture. Sans description enregistrée ici, le dossier continue à chiffrer comme avant, à partir des sites proposés.
+
 ## Depuis le terrain, par radio
 
 Un message texte envoyé par le nœud d'une équipe (application Meshtastic, sur un canal que la carte reçoit) arrive dans l'espace :

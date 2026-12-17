@@ -328,6 +328,10 @@
   if (E.moi.responsable) await lireAdminCarte();
   let selOuvert = false, selRecherche = '';
   const selCoches = new Set();
+  // Matériel souhaité par la commune (dossier PCS) : liste de travail { categorie, qte, lieu }, reconstruite depuis
+  // E.materiel à chaque redessin complet de la gestion (pas de rafraîchissement serveur ligne par ligne : on
+  // n'envoie cette liste qu'au clic sur « Enregistrer », comme le reste du formulaire de réglages).
+  let materielFilas = [];
   const menuOuvert = (zone) => { const a = document.activeElement; return !!a && a.tagName === 'SELECT' && zone.contains(a); };
   async function agir(f, zoneErreur) {
     if (document.activeElement && /^(BUTTON|SELECT)$/.test(document.activeElement.tagName)) document.activeElement.blur();
@@ -659,9 +663,31 @@
   vG.addEventListener('toggle', (e) => { const d = e.target; if (d.matches && d.matches('details.rappel')) { if (d.open) rappels.add(d.dataset.rappel); else rappels.delete(d.dataset.rappel); } }, true);
   vG.addEventListener('input', () => { saisieGestion = true; });
   const versChamp = (t) => { if (!t) return ''; const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+  // Lignes de « Matériel souhaité » (PCS) : redessinées à part (pas tout le panneau de gestion) à chaque ajout,
+  // suppression ou modification, pour ne pas perdre la saisie en cours. Le lieu d'installation n'est affiché en
+  // placeholder distinct que pour le nœud fixe secteur, mais reste saisissable pour toute catégorie (ex. un hameau).
+  function dessinerMateriel() {
+    const zone = $('#g-materiel-lignes');
+    if (!zone) return;
+    const cats = (E.listes && E.listes.materielCategories) || {};
+    zone.innerHTML = materielFilas.length ? materielFilas.map((l, i) => `<div class="champs" data-fila="${i}">
+      <select class="g-mat-cat" aria-label="Catégorie">${Object.entries(cats).map(([k, nom]) => `<option value="${esc(k)}" ${k === l.categorie ? 'selected' : ''}>${esc(nom)}</option>`).join('')}</select>
+      <input type="number" class="g-mat-qte" min="1" max="500" value="${esc(l.qte ?? 1)}" style="width:4.5em" aria-label="Quantité">
+      <input type="text" class="g-mat-lieu" maxlength="80" placeholder="${l.categorie === 'fixe-secteur' ? 'Lieu (ex. Mairie, Salle des fêtes)' : 'Lieu (facultatif)'}" value="${esc(l.lieu || '')}" aria-label="Lieu d’installation">
+      <button type="button" class="mini danger g-mat-suppr" aria-label="Supprimer cette ligne">✕</button>
+    </div>`).join('') : '<p class="note">Aucune ligne pour l’instant : ajoutez-en une ci-dessous.</p>';
+    for (const div of zone.querySelectorAll('[data-fila]')) {
+      const i = Number(div.dataset.fila);
+      $('.g-mat-cat', div).onchange = (ev2) => { materielFilas[i].categorie = ev2.target.value; saisieGestion = true; dessinerMateriel(); };
+      $('.g-mat-qte', div).oninput = (ev2) => { materielFilas[i].qte = Math.max(1, Math.min(500, Math.round(Number(ev2.target.value) || 1))); saisieGestion = true; };
+      $('.g-mat-lieu', div).oninput = (ev2) => { materielFilas[i].lieu = ev2.target.value; saisieGestion = true; };
+      $('.g-mat-suppr', div).onclick = () => { materielFilas.splice(i, 1); saisieGestion = true; dessinerMateriel(); };
+    }
+  }
   function dessinerGestion() {
     if (saisieGestion || menuOuvert(vG)) return;
     const ev = E.evenement;
+    if (E.genre === 'pcs') materielFilas = (E.materiel || []).map((x) => ({ ...x }));
     vG.innerHTML = `${E.moi.responsable ? `
       <h2>Réglages de l’espace</h2>
       <div class="champs"><label class="large">Nom <input id="g-nom" maxlength="60" value="${esc(E.nom)}"></label></div>
@@ -671,7 +697,11 @@
         <label>Catégorie du dispositif <select id="g-categorie">${options(Object.fromEntries(Object.entries(E.listes.categories).map(([k, c]) => [k, `${c.nom} (${c.min === c.max ? c.min : c.max == null ? 'plus de ' + (c.min - 1) : c.min + ' à ' + c.max} secouristes)`])), ev.categorie, '— non précisée —')}</select></label></div>` : ''}
       ${E.genre === 'pcs' ? `<div class="champs"><label>Commune du PCS (code INSEE) <input id="g-commune" class="mono" maxlength="5" placeholder="ex. 43157" value="${esc(E.communeInsee || '')}"></label>
         <button type="button" id="g-commune-etude" ${E.communeInsee ? '' : 'disabled'}>📡 Étudier la couverture radio</button></div>
-      <p class="note">Ouvre, dans un nouvel onglet, l’étude de couverture par commune de la carte générale (contour, relief, sites de relais proposés). Cet espace reste cloisonné : rien n’y est partagé en retour, c’est juste un lien pratique vers un outil de la carte.</p>` : ''}
+      <p class="note">Ouvre, dans un nouvel onglet, l’étude de couverture par commune de la carte générale (contour, relief, sites de relais proposés). Cet espace reste cloisonné : rien n’y est partagé en retour, c’est juste un lien pratique vers un outil de la carte.</p>
+      <h3>Matériel souhaité</h3>
+      <p class="note">Décrivez ici ce que la commune souhaite comme matériel (ex. 2 nœuds solaires, 4 trackers pour les agents, 2 nœuds fixes secteur à la mairie et à la salle des fêtes) : le dossier PDF de l’étude de couverture en tirera son chiffrage, à la place des seuls sites proposés par l’algorithme.</p>
+      <div id="g-materiel-lignes"></div>
+      <div class="champs"><button type="button" id="g-mat-ajouter">+ Ajouter une ligne</button></div>` : ''}
       <div class="champs"><label>Conservation de la main courante (jours) <input id="g-conservation" type="number" min="7" max="3650" value="${E.conservationJours}"></label></div>
       <div class="champs"><button id="g-centre">🗺 Ouvrir la carte sur la vue actuelle</button><button class="principal" id="g-ok">Enregistrer</button><span id="g-retour" class="erreur"></span></div>
 
@@ -743,11 +773,18 @@
     $('#g-ok').onclick = async () => {
       const corps = { nom: $('#g-nom').value, conservationJours: $('#g-conservation').value, ...(centre ? { centre } : {}),
         ...(E.genre === 'dps' ? { lieu: $('#g-lieu').value, debut: date('#g-debut'), fin: date('#g-fin'), publicAttendu: $('#g-public').value, categorie: $('#g-categorie').value || null } : {}),
-        ...(E.genre === 'pcs' ? { communeInsee: $('#g-commune').value } : {}) };
+        ...(E.genre === 'pcs' ? { communeInsee: $('#g-commune').value, materiel: materielFilas.map((l) => ({ categorie: l.categorie, qte: l.qte, lieu: l.lieu })) } : {}) };
       if (await agir(() => api(base + '/reglages', { method: 'PUT', body: corps }), $('#g-retour'))) { $('#titre').textContent = E.nom; document.title = E.nom; }
     };
     const gc = $('#g-commune'), gce = $('#g-commune-etude');
     if (gc && gce) { gc.oninput = () => { gce.disabled = !gc.value.trim(); }; gce.onclick = () => { if (gc.value.trim()) window.open(`/?etude-commune=${encodeURIComponent(gc.value.trim())}`, '_blank', 'noopener'); }; }
+    dessinerMateriel();
+    if ($('#g-mat-ajouter')) $('#g-mat-ajouter').onclick = () => {
+      const premiere = Object.keys(E.listes.materielCategories || {})[0] || 'solaire-compact';
+      materielFilas.push({ categorie: premiere, qte: 1, lieu: '' });
+      saisieGestion = true;
+      dessinerMateriel();
+    };
     $('#g-options-ok').onclick = async () => {
       const corps = { options: Object.fromEntries([...vG.querySelectorAll('.g-option')].map((x) => [x.value, x.checked])), macros: $('#g-macros').value.split('\n'), courriels: $('#g-courriels').value };
       if (await agir(() => api(base + '/reglages', { method: 'PUT', body: corps }), $('#g-options-retour'))) location.reload(); // les formulaires dépendent des options

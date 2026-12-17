@@ -20,6 +20,18 @@ const PRIX_RELAIS_RENFORCE = 280; // relais solaire renforcé (sites moins acces
 const PRIX_ANTENNE = 50; // antenne dédiée du relais renforcé
 const PRIX_DIVERS = 100; // forfait câbles, fixations, frais de port — dès qu'au moins un relais est proposé
 
+// Matériel décrit à la main par le responsable PCS (voir src/secours.js, CATEGORIES_MATERIEL et le champ « Matériel
+// souhaité » de l'espace Secours) : tracker portatif pour les agents de terrain et nœud fixe secteur (montage
+// intérieur, mairie/salle des fêtes…), en plus des deux types de relais solaires ci-dessus.
+const PRIX_TRACKER = 45; // Heltec Mesh Node T1 (TTC indicatif)
+const PRIX_FIXE_SECTEUR = 55; // Heltec V4 + antenne extérieure améliorée (TTC indicatif) — montage intérieur, pas de forfait mât
+const POSTES_MATERIEL = {
+  'solaire-compact': { poste: 'Nœud solaire (compact)', pu: PRIX_HUB_BOURG },
+  'solaire-renforce': { poste: 'Nœud solaire (renforcé + antenne)', pu: PRIX_RELAIS_RENFORCE + PRIX_ANTENNE },
+  tracker: { poste: 'Tracker agent (type Heltec Mesh Node T1)', pu: PRIX_TRACKER },
+  'fixe-secteur': { poste: 'Nœud fixe secteur (Heltec V4 + antenne, intérieur)', pu: PRIX_FIXE_SECTEUR },
+};
+
 const fmtDate = (t) => new Date(t).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: 'long', year: 'numeric' });
 const fmtNb = (v) => (v == null ? '—' : Number(v).toLocaleString('fr-FR'));
 const fmtEuros = (v) => `${v.toLocaleString('fr-FR')} €`;
@@ -36,6 +48,30 @@ function lignesBudget(sites) {
     lignes.push({ poste: 'Relais solaire renforcé + antenne (plateau/vallée)', qte: nbRenforce, pu: puRenforce, total: nbRenforce * puRenforce });
   }
   if (sites.length) lignes.push({ poste: 'Divers (câbles, fixations, frais de port)', qte: 1, pu: PRIX_DIVERS, total: PRIX_DIVERS });
+  return lignes;
+}
+
+/**
+ * Construit les lignes du budget prévisionnel à partir du matériel décrit à la main par le responsable PCS
+ * (liste de { categorie, qte, lieu }, voir src/secours.js). Remplace lignesBudget(sites) ci-dessus quand une
+ * description manuelle existe pour la commune (voir construireDossierCommune et server.js) : le chiffrage colle
+ * alors à ce que la commune a vraiment demandé plutôt qu'aux seuls sites proposés par l'algorithme de couverture.
+ */
+function lignesBudgetManuel(description) {
+  const lignes = [];
+  for (const cle of Object.keys(POSTES_MATERIEL)) {
+    const items = description.filter((x) => x && x.categorie === cle);
+    if (!items.length) continue;
+    const qte = items.reduce((s, x) => s + (Number(x.qte) || 0), 0);
+    if (!qte) continue;
+    const { poste, pu } = POSTES_MATERIEL[cle];
+    // Les lieux précisés (surtout utile pour le nœud fixe secteur : « Mairie », « Salle des fêtes »…) sont rappelés
+    // dans le libellé du poste, sans changer le calcul (chaque ligne de la description compte pour sa quantité).
+    const lieux = [...new Set(items.map((x) => x.lieu).filter(Boolean))];
+    const libelle = lieux.length ? `${poste} — ${lieux.join(', ')}` : poste;
+    lignes.push({ poste: libelle, qte, pu, total: qte * pu });
+  }
+  if (lignes.length) lignes.push({ poste: 'Divers (câbles, fixations, frais de port)', qte: 1, pu: PRIX_DIVERS, total: PRIX_DIVERS });
   return lignes;
 }
 
@@ -161,8 +197,11 @@ function construireDossierCommune(d) {
 
     // ---- 6. Budget prévisionnel ----------------------------------------------------------------------------
     if (doc.y > doc.page.height - 200) doc.addPage();
-    titre('6. Budget prévisionnel (relais)');
-    const budget = lignesBudget(d.sites);
+    // Matériel décrit à la main par le responsable PCS (espace Secours), s'il y en a un : prioritaire sur le
+    // chiffrage automatique basé sur les sites proposés (voir lignesBudgetManuel ci-dessus et server.js).
+    const materielManuel = !!(d.materielManuel && d.materielManuel.length);
+    titre(materielManuel ? '6. Budget prévisionnel (matériel souhaité par la commune)' : '6. Budget prévisionnel (relais)');
+    const budget = materielManuel ? lignesBudgetManuel(d.materielManuel) : lignesBudget(d.sites);
     if (!budget.length) {
       para("Aucun relais proposé par cette étude : pas de budget à chiffrer ici.");
     } else {
@@ -208,7 +247,9 @@ function construireDossierCommune(d) {
       doc.moveDown(0.4);
     }
     doc.x = 50;
-    para("Ce chiffrage ne porte que sur les relais ci-dessus : le matériel de dotation (terminaux, cartes de poche pour les équipes du PCS) n'entre pas dans le périmètre de cette étude de couverture — voir le dossier de présentation générale « Meshtastic pour votre commune » remis par ailleurs, qui détaille ce matériel et ses coûts.", { width: largeurUtile });
+    para(materielManuel
+      ? "Ce chiffrage reprend le matériel décrit par le responsable PCS dans son espace Secours (dotation comprise) plutôt que les seuls sites proposés par l'algorithme de couverture ci-dessus."
+      : "Ce chiffrage ne porte que sur les relais ci-dessus : le matériel de dotation (terminaux, cartes de poche pour les équipes du PCS) n'entre pas dans le périmètre de cette étude de couverture — voir le dossier de présentation générale « Meshtastic pour votre commune » remis par ailleurs, qui détaille ce matériel et ses coûts.", { width: largeurUtile });
 
     doc.fontSize(8).fillColor(COULEUR_DOUX).font('Helvetica')
       .text('Document produit par la carte live Meshtastic/MeshCore du réseau radioamateur de la Haute-Loire — étude à usage interne du plan communal de sauvegarde.', 50, doc.page.height - 40, { width: largeurUtile, align: 'center' });
@@ -217,4 +258,4 @@ function construireDossierCommune(d) {
   });
 }
 
-module.exports = { construireDossierCommune };
+module.exports = { construireDossierCommune, lignesBudget, lignesBudgetManuel };

@@ -1207,7 +1207,11 @@ app.get('/api/relief/plan-commune/:id/pdf', async (req, res) => {
   const entree = cacheCouverture.get(req.params.id);
   if (!entree || !entree.dossier) return res.status(404).json({ erreur: 'Étude introuvable ou expirée : relancez le calcul de couverture.' });
   try {
-    const pdf = await construireDossierCommune(entree.dossier);
+    // Matériel décrit à la main par un espace Secours (PCS) pour cette commune (voir secours.js) : prioritaire sur
+    // le chiffrage automatique basé sur les sites proposés, dès qu'il en existe un (construireDossierCommune tranche).
+    let materielManuel = null;
+    try { materielManuel = secours.materielPourCommune(entree.dossier.commune.code); } catch { /* espaces indisponibles */ }
+    const pdf = await construireDossierCommune(materielManuel ? { ...entree.dossier, materielManuel } : entree.dossier);
     const nomFichier = `couverture-${(entree.dossier.commune.nom || 'commune').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${nomFichier}"`);
