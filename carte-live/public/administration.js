@@ -893,7 +893,7 @@ async function rendreJournal(filtre) {
     ${bl.map((x) => `<tr class="${x.bloqueJusqua ? 'refus' : ''}"><td>${x.type === 'ip' ? '🌐 ' : '👤 '}<span class="mono">${esc(x.valeur)}</span></td><td>${x.bloqueJusqua ? `bloqué jusqu’à ${new Date(x.bloqueJusqua).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${x.niveau > 1 ? ` (${x.niveau}ᵉ blocage)` : ''}` : `${x.echecs} échec${x.echecs > 1 ? 's' : ''} récent${x.echecs > 1 ? 's' : ''}`}</td><td><button class="mini" data-debloquer="${esc(x.cle)}">Débloquer</button></td></tr>`).join('')}
     </tbody></table>` : '<p class="note">🔒 Aucun blocage en cours.</p>';
   z.innerHTML = `<p class="note">Qui a fait quoi : connexions (et refus), programmation des nœuds, réglages, comptes, sauvegardes… Les mots de passe, clés et codes n’y figurent jamais. Gardé 180 jours.</p>
-    <p class="note">Sécurité : après ${3} échecs de connexion en 15 min, l’adresse est bloquée 15 min (durée doublée à chaque récidive, jusqu’à 24 h) et le compte visé est suspendu 15 min.</p>
+    <p class="note">Sécurité : après ${3} échecs de connexion en 15 min, l’adresse est bloquée 5 min (durée doublée à chaque récidive, jusqu’à 24 h) et le compte visé est suspendu 5 min.</p>
     ${blocs}
     <div class="recherche"><input id="filtre-journal" type="search" placeholder="Filtrer (ex. connexion, admin-noeuds, comptes)…" value="${esc(filtre || '')}"></div>
     <table class="voisins journal-audit"><thead><tr><th>Quand</th><th>Qui</th><th>Action</th><th>Détail</th></tr></thead><tbody>

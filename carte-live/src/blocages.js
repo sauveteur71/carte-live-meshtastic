@@ -1,9 +1,9 @@
 'use strict';
 // Protection contre les essais de mots de passe (carte accessible depuis Internet).
 //
-// - Par adresse IP : 3 échecs de connexion en 15 min → adresse bloquée 15 min. Chaque nouveau blocage de la même
-//   adresse dans les 24 h double la durée (15 min, 30 min, 1 h… jusqu'à 24 h).
-// - Par compte : 3 échecs en 15 min, quelle que soit l'adresse → connexion à ce compte suspendue 15 min
+// - Par adresse IP : 3 échecs de connexion en 15 min → adresse bloquée 5 min. Chaque nouveau blocage de la même
+//   adresse dans les 24 h double la durée (5 min, 10 min, 20 min… jusqu'à 24 h).
+// - Par compte : 3 échecs en 15 min, quelle que soit l'adresse → connexion à ce compte suspendue 5 min
 //   (contre les essais répartis sur plusieurs adresses). Durée fixe, pour qu'un tiers ne puisse pas
 //   bloquer durablement un administrateur en se trompant exprès.
 // - Un code de double authentification faux compte comme un échec ; un code simplement demandé, non.
@@ -17,7 +17,7 @@ const path = require('path');
 
 const FENETRE = 15 * 60000;
 const MAX_ECHECS = 3;
-const BLOCAGE_BASE = 15 * 60000;
+const BLOCAGE_BASE = 5 * 60000;
 const BLOCAGE_MAX = 24 * 3600000;
 
 function creerBlocages(config, journal) {

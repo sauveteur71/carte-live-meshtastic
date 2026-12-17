@@ -395,3 +395,46 @@ if (typeof window !== 'undefined') window.NOTIONS = NOTIONS;
   addEventListener('scroll', placer, true);
   addEventListener('resize', placer);
 })();
+
+// ---- Bouton « œil » sur tous les champs mot de passe (connexion, création de compte…) --------------------------
+// Permet de relire sa saisie avant de valider, plutôt que de taper à l'aveugle et de se faire bloquer pour
+// un mot de passe mal tapé. S'applique à tous les champs <input type=password> de la page, y compris ceux
+// ajoutés après coup (formulaires de connexion construits en JS) grâce au MutationObserver.
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `.enveloppe-mdp { position: relative; display: flex; }
+.enveloppe-mdp input { flex: 1; padding-right: 38px !important; }
+.oeil-mdp { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); min-height: 0 !important; height: calc(100% - 4px); width: 32px; padding: 0 !important; border: 0 !important; background: transparent !important; font-size: 16px; line-height: 1; cursor: pointer; opacity: .75; }
+.oeil-mdp:hover, .oeil-mdp:focus-visible { opacity: 1; }`;
+  document.head.appendChild(st);
+  function equiper(champ) {
+    if (champ.dataset.oeilPose || champ.disabled) return;
+    champ.dataset.oeilPose = '1';
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'oeil-mdp';
+    bouton.tabIndex = -1; // ne vole pas le focus clavier (Tab passe directement au champ suivant)
+    bouton.textContent = '👁';
+    bouton.setAttribute('aria-label', 'Afficher le mot de passe');
+    bouton.onclick = (e) => {
+      e.preventDefault();
+      const masque = champ.type === 'password';
+      champ.type = masque ? 'text' : 'password';
+      bouton.textContent = masque ? '🙈' : '👁';
+      bouton.setAttribute('aria-label', masque ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
+      champ.focus();
+    };
+    const enveloppe = document.createElement('span');
+    enveloppe.className = 'enveloppe-mdp';
+    champ.before(enveloppe);
+    enveloppe.append(champ, bouton);
+  }
+  function balayer(racine) { if (racine.querySelectorAll) racine.querySelectorAll('input[type=password]').forEach(equiper); }
+  balayer(document);
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches && n.matches('input[type=password]')) equiper(n); else balayer(n);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();
