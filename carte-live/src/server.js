@@ -46,6 +46,7 @@ const { creerRapport } = require('./rapport');
 const { creerSitesRoutiers } = require('./sites-routiers');
 const { creerDonateurs } = require('./donateurs');
 const { creerCommunes } = require('./communes');
+const { construireDossierCommune } = require('./dossier-pcs');
 const installations = creerInstallations(path.dirname(config.fichierBase));
 const acquittements = creerAcquittements(path.dirname(config.fichierBase));
 let federation = null; // créée une fois le réseau prêt (voir plus bas)
@@ -1182,13 +1183,36 @@ app.post('/api/relief/plan-commune', async (req, res) => {
     const altMax = b.altmax != null && Number.isFinite(Number(b.altmax)) ? Number(b.altmax) : null;
     const r = await RR.planZone({ polygones: c.polygones, objectifPct: Number(b.objectif) || 95, max: Number(b.max) || 10, acces: filtre, avecReseau: b.reseau !== false, realiste: !!b.realiste, hs: b.hs, altMax });
     const id = crypto.randomBytes(6).toString('hex');
-    cacheCouverture.set(id, { image: r.image });
-    if (cacheCouverture.size > 60) cacheCouverture.delete(cacheCouverture.keys().next().value);
     const altBrute = c.centre ? RR.altitude(c.centre.lat, c.centre.lon) : NaN;
     const altCentre = Number.isNaN(altBrute) ? null : altBrute;
     r.sites.forEach((x) => { x.role = roleSiteCommune(x, c.centre, altCentre); x.roleNom = NOMS_ROLES_COMMUNE[x.role]; });
-    res.json({ ...r, image: `/api/relief/couverture/${id}.png`, commune: { code: c.code, nom: c.nom, codeDepartement: c.codeDepartement, population: c.population, surfaceKm2: c.surfaceKm2, centre: c.centre, polygones: c.polygones, anneauxEcartes: c.anneauxEcartes } });
+    const communeInfo = { code: c.code, nom: c.nom, codeDepartement: c.codeDepartement, population: c.population, surfaceKm2: c.surfaceKm2, centre: c.centre, polygones: c.polygones, anneauxEcartes: c.anneauxEcartes };
+    // On garde en mémoire, sous le même id que l'image, tout ce qu'il faut pour générer le dossier PDF à la demande
+    // (bouton « Exporter en dossier ») sans refaire le calcul : image déjà prête + résumé des résultats.
+    cacheCouverture.set(id, {
+      image: r.image,
+      dossier: {
+        date: Date.now(), commune: communeInfo, surfaceZoneKm2: communeInfo.surfaceKm2 ?? null,
+        departPct: r.departPct, finalPct: r.finalPct, objectifPct: r.objectifPct, atteint: r.atteint,
+        parametres: r.parametres, image: r.image, sites: r.sites,
+      },
+    });
+    if (cacheCouverture.size > 60) cacheCouverture.delete(cacheCouverture.keys().next().value);
+    res.json({ ...r, image: `/api/relief/couverture/${id}.png`, dossierId: id, commune: communeInfo });
   } catch (e) { res.status(400).json({ erreur: e.message }); } finally { planCommuneEnCours--; }
+});
+// Dossier PDF prêt à imprimer pour le PCS, à partir du dernier résultat d'étude (même id que l'image de couverture).
+// Génération à la volée (pdfkit, pas de dépendance lourde type Chromium) : rien n'est stocké sur disque.
+app.get('/api/relief/plan-commune/:id/pdf', async (req, res) => {
+  const entree = cacheCouverture.get(req.params.id);
+  if (!entree || !entree.dossier) return res.status(404).json({ erreur: 'Étude introuvable ou expirée : relancez le calcul de couverture.' });
+  try {
+    const pdf = await construireDossierCommune(entree.dossier);
+    const nomFichier = `couverture-${(entree.dossier.commune.nom || 'commune').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${nomFichier}"`);
+    res.end(pdf);
+  } catch (e) { journal('[Relief] dossier PDF commune :', e.message); res.status(500).json({ erreur: 'Échec de la génération du dossier PDF.' }); }
 });
 
 // ---- Recherche de lieux (OpenStreetMap via Photon + adresses IGN), avec cache ---------------
