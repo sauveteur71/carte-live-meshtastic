@@ -1,6 +1,6 @@
 {
   "name": "carte-live-meshtastic",
-  "version": "2.61.0",
+  "version": "2.62.0",
   "description": "Carte live, supervision et administration d’un réseau Meshtastic (MQTT, LoRa)",
   "main": "src/server.js",
   "type": "commonjs",
@@ -19,6 +19,7 @@
     "maxmind": "^5.1.0",
     "mqtt": "^5.10.4",
     "nodemailer": "^10.6.1",
+    "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "protobufjs": "^8.8.1",
     "protomaps-leaflet": "5.1.0",
