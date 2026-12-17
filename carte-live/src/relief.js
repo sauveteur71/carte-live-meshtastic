@@ -931,7 +931,11 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
         for (const bits of bitsExistants) incrementerCompteur(compteur, bits);
         for (const c of choisis) { const cs = couvertures.find((x) => x.s.id === c.s.id); if (cs) incrementerCompteur(compteur, cs.bits); }
         const exclus = existants.concat(choisis.map((c) => c.s));
-        densifs = planRedondance(couvertures, compteur, exclus, min, { max: maxDensif, gainMin: 4, realiste, altMax });
+        // Un relais de renforcement doit être posé sur la commune étudiée elle-même (pas seulement dans le
+        // rectangle élargi de 10 km utilisé pour les points hauts de l'objectif de base) : on ne garde ici
+        // que les candidats dont la position tombe réellement dans le(s) polygone(s) de la zone.
+        const couverturesDensif = couvertures.filter((c) => dedans(c.s.lat, c.s.lon));
+        densifs = planRedondance(couverturesDensif, compteur, exclus, min, { max: maxDensif, gainMin: 4, realiste, altMax });
       }
     }
     // Image sur le rectangle de la zone : bleu déjà couvert, turquoise apporté (objectif + densification), rouge non couvert
