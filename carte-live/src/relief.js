@@ -872,6 +872,34 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
       return d;
     };
     const dedans = (lat, lon) => polys.some((pl) => dansPoly(pl, lat, lon));
+    // Distance (en mètres) d'un point au contour d'un ensemble d'anneaux (le plus proche segment, pas seulement
+    // le sommet le plus proche) : projection plane simple centrée sur la latitude moyenne de la zone. Sert à
+    // autoriser, en densification, les candidats situés juste hors du périmètre administratif (commune voisine
+    // mais à portée immédiate), sans sous-estimer la proximité d'un point proche du milieu d'un long segment.
+    const cosLatZone = Math.cos((latMoy * Math.PI) / 180);
+    const versXY = (lat, lon) => [lon * M_PAR_DEG * cosLatZone, lat * M_PAR_DEG]; // [x, y]
+    const distancePointSegmentM = (px, py, ax, ay, bx, by) => {
+      const dx = bx - ax, dy = by - ay;
+      const l2 = dx * dx + dy * dy;
+      let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const cx = ax + t * dx, cy = ay + t * dy;
+      return Math.hypot(px - cx, py - cy);
+    };
+    const distancePolygoneM = (lat, lon, polysR) => {
+      if (dedans(lat, lon)) return 0;
+      const [px, py] = versXY(lat, lon);
+      let min = Infinity;
+      for (const pl of polysR) {
+        for (let i = 0, j = pl.length - 1; i < pl.length; j = i++) {
+          const [ax, ay] = versXY(pl[j][0], pl[j][1]);
+          const [bx, by] = versXY(pl[i][0], pl[i][1]);
+          const d = distancePointSegmentM(px, py, ax, ay, bx, by);
+          if (d < min) min = d;
+        }
+      }
+      return min;
+    };
     const tous = polys.flat();
     const lats = tous.map((p) => p[0]), lons = tous.map((p) => p[1]);
     const bb = { sud: Math.min(...lats), nord: Math.max(...lats), ouest: Math.min(...lons), est: Math.max(...lons) };
@@ -931,10 +959,13 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
         for (const bits of bitsExistants) incrementerCompteur(compteur, bits);
         for (const c of choisis) { const cs = couvertures.find((x) => x.s.id === c.s.id); if (cs) incrementerCompteur(compteur, cs.bits); }
         const exclus = existants.concat(choisis.map((c) => c.s));
-        // Un relais de renforcement doit être posé sur la commune étudiée elle-même (pas seulement dans le
-        // rectangle élargi de 10 km utilisé pour les points hauts de l'objectif de base) : on ne garde ici
-        // que les candidats dont la position tombe réellement dans le(s) polygone(s) de la zone.
-        const couverturesDensif = couvertures.filter((c) => dedans(c.s.lat, c.s.lon));
+        // Un relais de renforcement doit être posé sur la commune étudiée (ou à très faible distance, car
+        // beaucoup de petites communes de vallée n'ont aucun point haut strictement dans leur périmètre
+        // administratif — le site peut être à quelques centaines de mètres sur la commune voisine). On ne
+        // garde donc pas seulement les candidats strictement « dedans », mais aussi ceux à moins de
+        // MARGE_DENSIF_M du contour (distance au segment le plus proche, pas seulement aux sommets).
+        const MARGE_DENSIF_M = 2500;
+        const couverturesDensif = couvertures.filter((c) => dedans(c.s.lat, c.s.lon) || distancePolygoneM(c.s.lat, c.s.lon, polys) <= MARGE_DENSIF_M);
         densifs = planRedondance(couverturesDensif, compteur, exclus, min, { max: maxDensif, gainMin: 4, realiste, altMax });
       }
     }
