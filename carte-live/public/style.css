@@ -897,6 +897,13 @@ body[data-reseau="meshcore"] #sources .ligne:not(#ligne-mc):not(#ligne-broker) {
 .relais-a-installer .epingle { position: absolute; left: 3px; top: 0; width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #ff6bd6; border: 2.5px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
 .relais-a-installer .epingle b { transform: rotate(45deg); color: #2a0020; font: 800 14px/1 var(--police, system-ui); }
 .relais-a-installer .pulsation { position: absolute; left: 7px; top: 38px; width: 20px; height: 8px; border-radius: 50%; background: rgba(255,107,214,.55); animation: pulsation-relais 1.6s ease-out infinite; }
+/* Étude de couverture par commune : couleur selon le rôle indicatif du site proposé (voir server.js, roleSiteCommune) */
+.relais-a-installer.role-bourg .epingle { background: #fbbf24; }
+.relais-a-installer.role-plateau .epingle { background: #a78bfa; }
+.relais-a-installer.role-vallee .epingle { background: #a3e635; }
+.champ-recherche-commune { position: relative; margin: 6px 0 10px; }
+.champ-recherche-commune input { width: 100%; box-sizing: border-box; background: var(--fond); border: 1px solid var(--bord); border-radius: 8px; padding: 7px 10px; color: var(--texte); }
+.champ-recherche-commune .resultats-lieu { position: absolute; z-index: 5; width: 100%; box-sizing: border-box; }
 @keyframes pulsation-relais { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.6); opacity: 0; } }
 .relais-alt { display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px dashed #ff6bd6; background: rgba(20,10,20,.75); color: #ffd6f3; font: 700 10px/1 var(--police, system-ui); }
 .leaflet-tooltip.etiquette-relais { background: rgba(42,0,32,.92); border: 1px solid #ff6bd6; color: #fff; font-size: 12px; }

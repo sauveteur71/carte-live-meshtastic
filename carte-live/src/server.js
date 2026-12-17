@@ -45,6 +45,7 @@ const { creerNouveaux } = require('./nouveaux');
 const { creerRapport } = require('./rapport');
 const { creerSitesRoutiers } = require('./sites-routiers');
 const { creerDonateurs } = require('./donateurs');
+const { creerCommunes } = require('./communes');
 const installations = creerInstallations(path.dirname(config.fichierBase));
 const acquittements = creerAcquittements(path.dirname(config.fichierBase));
 let federation = null; // créée une fois le réseau prêt (voir plus bas)
@@ -121,6 +122,7 @@ const courriel = require('./courriel').creerCourriel({ config, journal });
 const frequentation = require('./frequentation').creerFrequentation({ db: stockage.db, config, journal, clientsEnLigne: () => (typeof wss !== 'undefined' ? wss.clients.size : 0) });
 // Mur des donateurs (HelloAsso + GitHub Sponsors) : désactivé tant qu'aucune source n'est configurée
 const donateurs = creerDonateurs({ config, journal });
+const communes = creerCommunes(path.dirname(config.fichierBase), journal);
 const nomCompte = (c) => (c ? c.indicatif ? `${c.identifiant} (${c.indicatif})` : c.identifiant : null);
 // « Membre » : tout compte connecté (messages texte, positions exactes) ; « admin » : réglages et pilotage
 // Démonstration (?consultation, en-tête X-Demo) : un visiteur lit en plus, en GET seulement, une liste d'écrans de
@@ -1129,7 +1131,9 @@ app.post('/api/relief/plan-zone', async (req, res) => {
   const RR = R(req);
   planZoneEnCours++;
   try {
-    const altMax = b.altmax !== undefined && Number.isFinite(Number(b.altmax)) ? Number(b.altmax) : null;
+    // correction : b.altmax == null couvre à la fois « absent » et « null » — le navigateur envoie souvent
+    // explicitement null (pas de limite saisie) dans le JSON, que !== undefined laissait passer à tort comme 0
+    const altMax = b.altmax != null && Number.isFinite(Number(b.altmax)) ? Number(b.altmax) : null;
     const r = await RR.planZone({ polygone: b.polygone, polygones: b.polygones, objectifPct: Number(b.objectif) || 95, max: Number(b.max) || 10, acces: filtre, avecReseau: b.reseau !== false, realiste: !!b.realiste, hs: b.hs, altMax });
     const id = crypto.randomBytes(6).toString('hex');
     cacheCouverture.set(id, { image: r.image });
@@ -1143,6 +1147,48 @@ app.get('/api/relief/couverture/:id.png', (req, res) => {
   res.setHeader('Content-Type', 'image/png');
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.end(r.image);
+});
+
+// ---- Étude de couverture par commune (volet radio d'un plan communal de sauvegarde — PCS) -------------------------
+// Même algorithme que « zone dessinée à la main » (RR.planZone), appliqué au contour administratif officiel de la
+// commune (API Découpage administratif de l'État) au lieu d'un polygone tracé au clic. Recherche et contour sont
+// ouverts à tout visiteur (comme le reste de l'onglet Couverture) ; seul le calcul de plan est limité en débit.
+app.get('/api/communes/recherche', async (req, res) => {
+  try { res.json({ resultats: await communes.rechercher(req.query.q) }); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.get('/api/communes/:code', async (req, res) => {
+  try { res.json(await communes.contour(req.params.code)); } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+// Rôle indicatif d'un site proposé (faute d'une donnée plus fine) : proche du centre déclaré de la commune → hub du
+// bourg ; sensiblement plus haut que ce centre → relais de plateau ; sinon relais de vallée/hameau.
+function roleSiteCommune(site, centre, deniv) {
+  if (centre && communes.distanceM(site, centre) < 1200) return 'bourg';
+  if (deniv != null && site.alt - deniv > 120) return 'plateau';
+  return 'vallee';
+}
+const NOMS_ROLES_COMMUNE = { bourg: 'Hub bourg', plateau: 'Relais plateau', vallee: 'Relais vallée' };
+let planCommuneEnCours = 0;
+app.post('/api/relief/plan-commune', async (req, res) => {
+  const b = req.body || {};
+  if (planCommuneEnCours >= 2) return res.status(429).json({ erreur: 'Deux études de commune sont déjà en cours : réessayez dans un instant' });
+  if (!estMembre(req) && limiterCalcul(req.ip)) return res.status(429).json({ erreur: 'Trop de calculs : réessayez dans quelques minutes' }); // (sécurité I9)
+  let c;
+  try { c = await communes.contour(b.code); } catch (e) { return res.status(400).json({ erreur: e.message }); }
+  const filtre = ['voiture', '4x4', 'pied'].includes(b.acces) ? b.acces : null;
+  const RR = R(req, c.centre);
+  planCommuneEnCours++;
+  try {
+    // même correction que /api/relief/plan-zone : b.altmax peut valoir null explicitement (pas de limite saisie)
+    const altMax = b.altmax != null && Number.isFinite(Number(b.altmax)) ? Number(b.altmax) : null;
+    const r = await RR.planZone({ polygones: c.polygones, objectifPct: Number(b.objectif) || 95, max: Number(b.max) || 10, acces: filtre, avecReseau: b.reseau !== false, realiste: !!b.realiste, hs: b.hs, altMax });
+    const id = crypto.randomBytes(6).toString('hex');
+    cacheCouverture.set(id, { image: r.image });
+    if (cacheCouverture.size > 60) cacheCouverture.delete(cacheCouverture.keys().next().value);
+    const altBrute = c.centre ? RR.altitude(c.centre.lat, c.centre.lon) : NaN;
+    const altCentre = Number.isNaN(altBrute) ? null : altBrute;
+    r.sites.forEach((x) => { x.role = roleSiteCommune(x, c.centre, altCentre); x.roleNom = NOMS_ROLES_COMMUNE[x.role]; });
+    res.json({ ...r, image: `/api/relief/couverture/${id}.png`, commune: { code: c.code, nom: c.nom, codeDepartement: c.codeDepartement, population: c.population, surfaceKm2: c.surfaceKm2, centre: c.centre, polygones: c.polygones, anneauxEcartes: c.anneauxEcartes } });
+  } catch (e) { res.status(400).json({ erreur: e.message }); } finally { planCommuneEnCours--; }
 });
 
 // ---- Recherche de lieux (OpenStreetMap via Photon + adresses IGN), avec cache ---------------

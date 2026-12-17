@@ -92,6 +92,10 @@ Dans **⚙️ Gestion › Options de l'espace**, le responsable active ce dont s
 
 Les points de rassemblement, eux, existent dans tous les espaces.
 
+### Commune du PCS et étude de couverture radio
+
+Pour un espace de type **PCS**, le responsable peut indiquer le **code INSEE** de la commune dans **⚙️ Gestion › Commune du PCS**. Le bouton **📡 Étudier la couverture radio** ouvre alors, dans un nouvel onglet, l'[étude de couverture par commune](Couverture-et-sites#étude-de-couverture-par-commune) de la carte générale (contour officiel de la commune, relief IGN, sites de relais proposés). C'est un simple lien pratique : l'espace Secours reste cloisonné, rien n'y revient en retour, et consulter cet outil ne demande aucun compte sur la carte.
+
 ## Depuis le terrain, par radio
 
 Un message texte envoyé par le nœud d'une équipe (application Meshtastic, sur un canal que la carte reçoit) arrive dans l'espace :

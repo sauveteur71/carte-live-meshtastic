@@ -4964,6 +4964,103 @@ async function planZoneDessinee(polys, nom, opts = {}) {
   $('#zone-acces').onchange = (ev) => { ecrireLs('carte_live_zone_acces', ev.target.value); planZoneDessinee(polys, nom, { acces: ev.target.value }); };
 }
 
+// ---- Étude de couverture par commune (volet radio d'un PCS) : même algorithme que la zone dessinée à la main,
+// sur le contour administratif officiel de la commune cherchée. ?etude-commune=<code INSEE> dans l'adresse la lance
+// directement (lien depuis un espace Secours/PCS, voir secours.js côté frontend).
+function brancherRechercheCommune() {
+  const champ = $('#commune-recherche'), liste = $('#commune-resultats');
+  if (!champ || champ.dataset.branche) return;
+  champ.dataset.branche = '1';
+  let minuterie = null, resultats = [], demande = 0;
+  const fermer = () => { liste.hidden = true; };
+  const afficher = () => {
+    liste.innerHTML = resultats.length
+      ? resultats.map((r, i) => `<li data-i="${i}"><span class="type-lieu">${esc(r.codeDepartement)}</span><b>${esc(r.nom)}</b>${r.population ? `<small>${fmt(r.population, 0)} habitants</small>` : ''}</li>`).join('')
+      : '<li class="vide">Aucune commune trouvée</li>';
+    liste.hidden = false;
+  };
+  champ.oninput = () => {
+    clearTimeout(minuterie);
+    const q = champ.value.trim();
+    if (q.length < 2) { fermer(); return; }
+    minuterie = setTimeout(async () => {
+      const n = ++demande;
+      let r;
+      try { r = await api('/api/communes/recherche?q=' + encodeURIComponent(q)); } catch { return; }
+      if (n !== demande) return;
+      resultats = r.resultats || [];
+      afficher();
+    }, 300);
+  };
+  liste.onclick = (ev) => {
+    const li = ev.target.closest('li[data-i]');
+    if (!li) return;
+    const r = resultats[Number(li.dataset.i)];
+    if (!r) return;
+    fermer();
+    champ.value = r.nom;
+    etudierCommune(r.code);
+  };
+  document.addEventListener('click', (ev) => { if (ev.target !== champ && !liste.contains(ev.target)) fermer(); });
+}
+const NOMS_ROLES_COMMUNE = { bourg: '🏘️ Hub bourg', plateau: '🏔️ Relais plateau', vallee: '🌳 Relais vallée' };
+async function etudierCommune(code, opts = {}) {
+  const objectif = Number(($('#plan-objectif') || {}).value) || 95, max = Number(($('#plan-max') || {}).value) || 10;
+  const acces = opts.acces || ($('#plan-acces') || {}).value || lireLs('carte_live_commune_acces', null) || 'tous', reseau = $('#plan-reseau') ? $('#plan-reseau').checked : true, realiste = $('#plan-realiste') ? $('#plan-realiste').checked : false;
+  $('#fiche').hidden = false;
+  etat.selection = null;
+  const z = $('#fiche-contenu');
+  z.innerHTML = `<h2>🏘️ Étude de couverture</h2><div class="alerte info-lecture"><span class="sablier"></span> Recherche de la commune, son contour, puis la couverture de chaque point haut… (quelques secondes à une minute)</div>`;
+  const hs = Number(($('#plan-hs') || {}).value) || 6;
+  const altmax = Number(($('#plan-altmax') || {}).value) || null;
+  let r;
+  try { r = await postJson('/api/relief/plan-commune', { code, objectif, max, acces, reseau, realiste, hs, altmax }); } catch (e) { z.innerHTML = `<h2>🏘️ Étude de couverture</h2><div class="vide">${esc(e.message)}</div>`; return; }
+  const co = r.commune, nom = co.nom;
+  if (etat.coucheCouverture) etat.coucheCouverture.remove();
+  const g = L.layerGroup().addTo(carte);
+  etat.coucheCouverture = g;
+  $('#btn-effacer').hidden = false;
+  for (const poly of co.polygones || []) L.polygon(poly, { color: '#38bdf8', weight: 2.5, fill: false, pane: 'traces', interactive: false }).addTo(g);
+  if (co.polygones && co.polygones.length) carte.fitBounds(L.latLngBounds(co.polygones.flat()).pad(0.15), { maxZoom: 13 });
+  const e2 = r.emprise;
+  L.imageOverlay(r.image, [[e2.sud, e2.ouest], [e2.nord, e2.est]], { opacity: 0.75, pane: 'couverture', className: 'pixelise' }).addTo(g);
+  r.sites.forEach((x) => L.marker([x.lat, x.lon], { icon: L.divIcon({ className: `relais-a-installer role-${x.role || 'vallee'}`, html: `<div class="epingle"><b>${x.rang}</b></div>`, iconSize: [34, 44], iconAnchor: [17, 42] }), pane: 'traces', zIndexOffset: 900 })
+    .bindTooltip(`<b>${x.rang} · ${esc(nomSommet(x))}</b> — ${esc(x.roleNom || '')}<br>${x.alt} m${x.commune ? ' · ' + esc(x.commune) : ''}<br>+${x.gainKm2} km² · cumul ${fmt(x.totalPct, 1, ' %')}`, { className: 'info' }).addTo(g));
+  r.sites.forEach((x) => (x.alternatives || []).forEach((o, j) => L.marker([o.lat, o.lon], { icon: L.divIcon({ className: 'sommet plan existant-relier', html: `<span>${x.rang}${String.fromCharCode(97 + j)}</span>`, iconSize: [26, 22], iconAnchor: [13, 11] }), pane: 'traces', zIndexOffset: 700 })
+    .bindTooltip(`<b>${x.rang}${String.fromCharCode(97 + j)} · ${esc(nomSommet(o))}</b> (à la place du site ${x.rang})<br>${o.alt} m${o.commune ? ' · ' + esc(o.commune) : ''}<br>+${o.gainKm2} km² au lieu de +${x.gainKm2} km²${o.acces ? '<br>' + ACCES[o.acces.type].icone + ' ' + ACCES[o.acces.type].nom : ''}`, { className: 'info' }).addTo(g)));
+  const nomAcces = { tous: 'tous les points hauts', voiture: 'accessibles en voiture', '4x4': 'accessibles en 4×4 ou voiture', pied: 'accessibles à pied, en 4×4 ou voiture' }[r.filtreAcces];
+  z.innerHTML = `<h2>🏘️ ${esc(nom)}</h2>
+    <div class="alerte attention">⚠ Étude automatique basée sur un modèle numérique de terrain public (IGN RGE ALTI) — à valider par un test de terrain avant toute installation. Le taux de couverture est un indicateur, pas une garantie : la végétation et le bâti ne sont pas finement modélisés.</div>
+    <div class="ident">${co.population ? fmt(co.population, 0) + ' habitants · ' : ''}${co.surfaceKm2 ? co.surfaceKm2 + ' km² officiels (' + r.surfaceZoneKm2 + ' km² étudiés)' : r.surfaceZoneKm2 + ' km²'} · objectif ${r.objectifPct} % · au plus ${r.max} sites · ${esc(nomAcces)}${r.altMax != null ? ` · altitude ≤ ${r.altMax} m` : ''} · ${r.avecReseau ? `avec le réseau actuel (${r.reseau.length} relais à portée)` : 'sans le réseau actuel'}</div>
+    <div class="parametres compact"><label>Accès des nouveaux relais <select id="commune-acces">${Object.entries({ voiture: '🚗 En voiture', '4x4': '🚙 En 4×4 ou voiture', pied: '🥾 À pied ou mieux', tous: 'Tous les points hauts' }).map(([k, v]) => `<option value="${k}" ${k === r.filtreAcces ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+    ${r.filtreAcces !== 'tous' && r.accesEtat && r.accesEtat.faits < r.accesEtat.total ? `<div class="alerte attention">Accès aux sites en cours d’évaluation (OpenStreetMap) : ${r.accesEtat.faits}/${r.accesEtat.total} points. Seuls les sites déjà évalués sont proposés.</div>` : ''}
+    ${co.anneauxEcartes ? `<div class="alerte attention">${co.anneauxEcartes} partie${co.anneauxEcartes > 1 ? 's' : ''} isolée${co.anneauxEcartes > 1 ? 's' : ''} du territoire communal (îlot, enclave) n’${co.anneauxEcartes > 1 ? 'ont' : 'a'} pas pu être étudiée${co.anneauxEcartes > 1 ? 's' : ''} dans cette première version.</div>` : ''}
+    <div class="barre-couv"><i style="width:${r.departPct}%" class="actuel"></i><i style="width:${Math.max(0, r.finalPct - r.departPct)}%" class="ajout"></i></div>
+    ${avertissementSites()}
+    <div class="alerte ${r.atteint ? 'info-lecture' : 'attention'}">Réseau actuel : <b>${fmt(r.departPct, 1, ' %')}</b> de la commune. ${r.sites.length ? `Avec ${r.sites.length} site${r.sites.length > 1 ? 's' : ''} : <b>${fmt(r.finalPct, 1, ' %')}</b>${r.atteint ? ' ✔' : ' (objectif non atteint avec ces critères)'}.` : r.atteint ? 'Objectif déjà atteint.' : 'Aucun point haut candidat n’améliore la couverture avec ces critères.'}</div>
+    ${r.sites.map((x) => `<div class="proposition etape-relier nouveau">
+      <div class="entete-prop"><span class="lettre">${x.rang}</span><b>${esc(nomSommet(x))}</b><span class="marge">+${x.gainKm2} km² · ${fmt(x.totalPct, 1, ' %')}</span></div>
+      <div class="meta-longue">${esc(x.roleNom || '')} · ${x.alt} m${x.commune ? ' · ' + esc(x.commune) : ''}</div>
+      <div class="meta-longue">Accès : ${texteAcces(x.acces)}</div>
+      ${x.realisme ? `<div class="meta-longue">Site : ${texteRealisme(x.realisme)}</div>` : ''}
+      ${blocCoords(x.lat, x.lon, { alt: x.alt, couv: { nom: `${x.rang} · ${nomSommet(x)}`, h: (r.parametres && r.parametres.hs) || 6 } })}
+      ${x.alternatives && x.alternatives.length ? `<details class="alt-relier"><summary>Autres emplacements possibles (${x.alternatives.length})</summary>${x.alternatives.map((o, j) => `<div class="ligne-alt" data-lat="${o.lat}" data-lon="${o.lon}" title="Centrer la carte sur cet emplacement"><b class="repere-alt">${x.rang}${String.fromCharCode(97 + j)}</b> ${esc(nomSommet(o))} · ${o.alt} m${o.commune ? ' · ' + esc(o.commune) : ''} · +${o.gainKm2} km² ${o.acces ? ACCES[o.acces.type].icone : ''}${o.realisme && o.realisme.support ? ' 🗼' : ''}</div>`).join('')}</details>` : ''}
+    </div>`).join('') || '<div class="vide">Aucun site ne répond à ces critères.</div>'}
+    <div class="actions-prop">${r.sites.length ? '<button id="commune-gpx">Télécharger les sites (GPX)</button>' : ''}<button id="commune-export" disabled title="À venir : dossier PCS prêt à imprimer">📄 Exporter en dossier (bientôt)</button></div>
+    <p class="note">Bleu : déjà couvert · turquoise : apporté par les sites proposés · rouge : non couvert. Rôle indicatif : hub bourg (site proche du centre de la commune), relais plateau (nettement plus haut), relais vallée/hameau (le reste) — à vérifier sur le terrain. ${r.candidats} points hauts candidats (dans la commune ou à moins de 10 km). Antenne supposée à ${(r.parametres && r.parametres.hs) || 6} m au site, ${(r.parametres && r.parametres.ht) || 2} m au sol.</p>`;
+  const gx = $('#commune-gpx'); if (gx) gx.onclick = () => telechargerGpx(`commune-${nom.replace(/[^\w-]+/g, '-')}.gpx`, r.sites.map((x) => ({ lat: x.lat, lon: x.lon, alt: x.alt, nom: `${x.rang} - ${nomSommet(x)}`, desc: `${x.roleNom || ''} · +${x.gainKm2} km², cumul ${x.totalPct} %` })));
+  z.querySelectorAll('.ligne-alt').forEach((el) => (el.onclick = () => carte.flyTo([Number(el.dataset.lat), Number(el.dataset.lon)], 14)));
+  const sa = $('#commune-acces'); if (sa) sa.onchange = (ev) => { ecrireLs('carte_live_commune_acces', ev.target.value); etudierCommune(code, { acces: ev.target.value }); };
+}
+// Lien direct depuis un espace Secours/PCS (secours.js) : /?etude-commune=43230 lance l'étude dès que la carte est prête
+function lancerEtudeCommuneDepuisUrl() {
+  const p = new URLSearchParams(location.search).get('etude-commune');
+  if (!p) return;
+  const b = document.querySelector('.onglets button[data-onglet="sites"]');
+  if (b) b.click();
+  setTimeout(() => { const bp = $('#bloc-commune'); if (bp) { bp.open = true; bp.scrollIntoView({ behavior: 'smooth', block: 'start' }); } etudierCommune(p); }, 400);
+}
+
 // ---- Plan pour couvrir le département ------------------------------------------------------------
 async function planDepartement() {
   const objectif = Number($('#plan-objectif').value) || 95, max = Number($('#plan-max').value) || 15;
@@ -5220,6 +5317,11 @@ async function rendreSites() {
         <select id="zone-memo" title="Zones déjà dessinées dans ce navigateur"><option value="">Zones enregistrées…</option>${lireLs('carte_live_zones', []).map((z, k) => `<option value="${k}">${esc(z.nom)}</option>`).join('')}</select>
         <button id="zone-suppr" class="mini" title="Oublier la zone choisie">🗑</button></div>
     </details>
+    <details class="bloc-plan pli-plan" id="bloc-commune" ${pliPlan('bloc-commune')}>
+      <summary><h3>🏘️ Étude de couverture par commune</h3><small>pour le volet radio d’un plan communal de sauvegarde (PCS)</small></summary>
+      <p class="note">Cherchez une commune : son contour officiel sert de zone à étudier (mêmes critères que ci-dessus). Les sites proposés sont repérés hub bourg, relais plateau ou relais vallée, à titre indicatif.</p>
+      <div class="champ-recherche-commune"><input id="commune-recherche" placeholder="Nom de la commune ou code INSEE (ex. Saint-Vincent, 43230)" autocomplete="off"><ul id="commune-resultats" class="resultats-lieu" hidden></ul></div>
+    </details>
     <details class="bloc-plan pli-plan" id="bloc-budget" ${pliPlan('bloc-budget')}>
       <summary><h3>💶 Plan à budget</h3><small>« j’ai de quoi poser N relais : où les mettre ? »</small></summary>
       <p class="note">Gain de surface et d’habitants à chaque relais, coût estimé.</p>
@@ -5306,6 +5408,7 @@ async function rendreSites() {
   { const bz = $('#zone-dessiner'); if (bz) bz.onclick = () => commencerZone(); }
   { const zm = $('#zone-memo'); if (zm) zm.onchange = () => { const z = lireLs('carte_live_zones', [])[Number(zm.value)]; if (z) planZoneDessinee(z.polygones || z.polygone, z.nom); }; }
   { const zs = $('#zone-suppr'); if (zs) zs.onclick = async () => { const zm = $('#zone-memo'); const l = lireLs('carte_live_zones', []); const k = Number(zm.value); if (zm.value === '' || !l[k]) return; if (!(await confirmer(`Oublier la zone « ${l[k].nom} » ?`))) return; l.splice(k, 1); ecrireLs('carte_live_zones', l); zm.innerHTML = '<option value="">Zones enregistrées…</option>' + l.map((z, i) => `<option value="${i}">${esc(z.nom)}</option>`).join(''); }; }
+  brancherRechercheCommune();
   const pc = $('#plan-calculer');
   if (pc) {
     try { const v = localStorage.getItem('carte_live_plan'); if (v) { const o = JSON.parse(v); $('#plan-objectif').value = o.objectif; $('#plan-max').value = o.max; $('#plan-acces').value = o.acces; $('#plan-reseau').checked = o.reseau; if (o.hs && $('#plan-hs')) $('#plan-hs').value = o.hs; if (o.altmax && $('#plan-altmax')) $('#plan-altmax').value = o.altmax; } } catch { /* ignoré */ }
@@ -7858,6 +7961,8 @@ async function demarrer() {
   { const pn = Number(new URLSearchParams(location.search).get('noeud')) >>> 0; if (pn && etat.noeuds.has(pn)) setTimeout(() => ouvrirFiche(pn), 300); }
   // ?vue=lat,lon,zoom (lien « Explorer en détail » de la carte publique) : reprendre la même vue
   { const v = (new URLSearchParams(location.search).get('vue') || '').split(',').map(Number); if (v.length === 3 && v.every(Number.isFinite)) setTimeout(() => carte.setView([v[0], v[1]], v[2]), 200); }
+  // ?etude-commune=43230 (lien depuis un espace Secours/PCS, voir secours.js) : lance l'étude de couverture de cette commune
+  if (new URLSearchParams(location.search).get('etude-commune')) setTimeout(lancerEtudeCommuneDepuisUrl, 300);
   if (typeof demarrerMeshcore === 'function') demarrerMeshcore();
   if (typeof demarrerCrise === 'function') demarrerCrise();
   chargerRelief();
