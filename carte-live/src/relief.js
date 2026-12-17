@@ -853,7 +853,7 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     }
     return false;
   }
-  async function planZone({ polygone, polygones, objectifPct = 95, max = 10, acces: filtre = null, avecReseau = true, realiste = false, hs = null, altMax = null, densifier = false } = {}) {
+  async function planZone({ polygone, polygones, objectifPct = 95, max = 10, acces: filtre = null, avecReseau = true, realiste = false, hs = null, altMax = null, densifier = false, proximiteSeule = false } = {}) {
     if (etat.mnt !== 'pret') throw new Error('relief pas encore chargé : réessayez dans une minute');
     // Une ou plusieurs zones (la réunion est étudiée comme un seul secteur)
     const brutes = Array.isArray(polygones) && polygones.length ? polygones : [polygone];
@@ -900,6 +900,10 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
       }
       return min;
     };
+    // Marge (mètres) tolérée hors du périmètre administratif de la zone pour un candidat encore jugé « proche » :
+    // sert à la fois à la densification (ci-dessous) et, si proximiteSeule est demandé, à l'objectif de base lui-même.
+    const MARGE_DENSIF_M = 2500;
+    const prochesDeLaZone = (sm) => dedans(sm.lat, sm.lon) || distancePolygoneM(sm.lat, sm.lon, polys) <= MARGE_DENSIF_M;
     const tous = polys.flat();
     const lats = tous.map((p) => p[0]), lons = tous.map((p) => p[1]);
     const bb = { sud: Math.min(...lats), nord: Math.max(...lats), ouest: Math.min(...lons), est: Math.max(...lons) };
@@ -931,9 +935,13 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
       });
       return { bits, n };
     };
-    // Points hauts candidats : dans la zone ou à moins de 10 km de son rectangle
+    // Points hauts candidats : dans la zone ou à moins de 10 km de son rectangle — sauf si proximiteSeule est
+    // demandé (mode « aide au développement du réseau » pour une commune) : on restreint alors aux mêmes
+    // ~2,5 km du contour que la densification, pour ne proposer que des sites vraiment proches de la commune
+    // étudiée, même pour l'objectif de base.
     const mLat = 10000 / M_PAR_DEG, mLon = 10000 / (M_PAR_DEG * Math.cos(latMoy));
-    const candidats = sommets.filter((sm) => sm.lat >= bb.sud - mLat && sm.lat <= bb.nord + mLat && sm.lon >= bb.ouest - mLon && sm.lon <= bb.est + mLon);
+    let candidats = sommets.filter((sm) => sm.lat >= bb.sud - mLat && sm.lat <= bb.nord + mLat && sm.lon >= bb.ouest - mLon && sm.lon <= bb.est + mLon);
+    if (proximiteSeule) candidats = candidats.filter(prochesDeLaZone);
     const couvertures = [];
     for (const sm of candidats) { const c = couvrir(sm, P); if (c.n) couvertures.push({ s: sm, ...c }); await pause(); }
     // Réseau existant : relais à moins de 40 km de la zone
@@ -964,8 +972,7 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
         // administratif — le site peut être à quelques centaines de mètres sur la commune voisine). On ne
         // garde donc pas seulement les candidats strictement « dedans », mais aussi ceux à moins de
         // MARGE_DENSIF_M du contour (distance au segment le plus proche, pas seulement aux sommets).
-        const MARGE_DENSIF_M = 2500;
-        const couverturesDensif = couvertures.filter((c) => dedans(c.s.lat, c.s.lon) || distancePolygoneM(c.s.lat, c.s.lon, polys) <= MARGE_DENSIF_M);
+        const couverturesDensif = couvertures.filter((c) => prochesDeLaZone(c.s));
         densifs = planRedondance(couverturesDensif, compteur, exclus, min, { max: maxDensif, gainMin: 4, realiste, altMax });
       }
     }
@@ -1002,7 +1009,7 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     });
     return {
       zone: true, zones: polys.length, objectifPct, max, filtreAcces: filtre || 'tous', altMax: altMax ?? null, avecReseau, realiste, realismeEtat: realisme.etat(), accesEtat: acces.etat(),
-      densifier, densification: densifs.length,
+      densifier, densification: densifs.length, proximiteSeule: !!proximiteSeule,
       candidats: couvertures.filter((c) => accessible(c.s, min) && (altMax == null || c.s.alt <= altMax)).length,
       surfaceZoneKm2: Math.round(nb * aireCelleKm2), horsReliefKm2: horsRelief,
       departPct: +((depart / nb) * 100).toFixed(1), finalPct: +((finale / nb) * 100).toFixed(1), atteint: finale >= cible,
