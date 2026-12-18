@@ -1080,7 +1080,7 @@ function rendreReseau() {
   const deux = deuxReseaux();
   const aMt = etat.alertes.filter((x) => x.num == null || dansZoneNum(x.num)).map((x) => ({ ...x, reseau: 'mt' }));
   const aMc = deux ? ((mc.etat && mc.etat.alertes) || []).filter((x) => { const n = x.noeud && mc.noeuds.get(x.noeud); return !n || mcDansZone(n); }).map((x) => ({ ...x, reseau: 'mc' })) : [];
-  const a = [...aMt, ...aMc].sort((x, y) => (y.niveau === 'critique') - (x.niveau === 'critique') || (y.depuis || 0) - (x.depuis || 0));
+  const a = [...aMt, ...aMc].filter((x) => !masqueePersonnellement(x.cle, x.depuis)).sort((x, y) => (y.niveau === 'critique') - (x.niveau === 'critique') || (y.depuis || 0) - (x.depuis || 0));
   document.body.classList.toggle('alertes-fusionnees', deux);
   const pastille = $('#nb-alertes');
   pastille.textContent = a.length;
@@ -1088,7 +1088,7 @@ function rendreReseau() {
   $('#resume-alertes').textContent = resumeAlertes(a);
   const tagR = (x) => deux ? `<span class="tag-reseau ${x.reseau}">${x.reseau === 'mc' ? 'MC' : 'MT'}</span>` : '';
   $('#alertes').innerHTML = a.length
-    ? a.map((x) => `<div class="alerte ${x.niveau}" ${x.type === 'feu' ? `data-feu-voir="${x.lat},${x.lon}"` : x.reseau === 'mc' ? `data-mc-alerte="${esc(x.noeud || '')}"` : `data-num="${x.num}"`}>${tagR(x)}${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small>${etat.gestion && x.cle ? `<span class="alerte-acquit"><button type="button" class="mini" data-acquit-menu="${esc(x.cle)}|${x.depuis || ''}" title="Acquitter : masquer cette alerte pour tout le monde (expire ou « toujours »)">✓</button></span>` : ''}</div>`).join('')
+    ? a.map((x) => `<div class="alerte ${x.niveau}" ${x.type === 'feu' ? `data-feu-voir="${x.lat},${x.lon}"` : x.reseau === 'mc' ? `data-mc-alerte="${esc(x.noeud || '')}"` : `data-num="${x.num}"`}>${tagR(x)}${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small><span class="alerte-acquit">${etat.gestion && x.cle ? `<button type="button" class="mini" data-acquit-menu="${esc(x.cle)}|${x.depuis || ''}" title="Acquitter : masquer cette alerte pour tout le monde (expire ou « toujours »)">✓</button>` : ''}${etat.membre && x.cle ? `<button type="button" class="mini" data-masque-menu="${esc(x.cle)}|${x.depuis || ''}" title="Masquer cette alerte pour moi seulement (expire ou « toujours ») : les autres comptes continuent de la voir">🙈</button>` : ''}</span></div>`).join('')
     : '<div class="vide">Aucune alerte, le réseau est en bonne santé.</div>';
   const za = $('#alertes');
   if (!za.dataset.brancheMc) { za.dataset.brancheMc = '1'; za.addEventListener('click', (e) => {
@@ -1097,6 +1097,11 @@ function rendreReseau() {
     const ba = e.target.closest('[data-acquit]');
     if (ba) { e.stopPropagation(); acquitterAlerte(ba); return; }
     if (e.target.closest('[data-acquit-annule]')) { e.stopPropagation(); rendreReseau(); return; }
+    const mm = e.target.closest('[data-masque-menu]');
+    if (mm) { e.stopPropagation(); ouvrirMenuMasque(mm); return; }
+    const ma = e.target.closest('[data-masque]');
+    if (ma) { e.stopPropagation(); masquerAlertePersonnel(ma); return; }
+    if (e.target.closest('[data-masque-annule]')) { e.stopPropagation(); rendreReseau(); return; }
     const el = e.target.closest('[data-mc-alerte]'); if (el && el.dataset.mcAlerte && typeof mcOuvrirFiche === 'function') mcOuvrirFiche(el.dataset.mcAlerte);
   }); }
 
@@ -1137,6 +1142,25 @@ function jauge(v, seuilA, seuilC, inverse) {
   return `<span class="jauge"><i class="${niveau}" style="width:${pct}%"></i></span>`;
 }
 
+// ---- Masquage personnel d'une alerte (voir src/masquages-personnels.js côté serveur) ----------------------
+// Contrairement à l'acquittement (gestion, pour tout le monde), ouvert à tout compte connecté et propre à ce compte
+// seul. La diffusion WebSocket de l'état est la même trame pour tous les comptes : on filtre donc ici, côté
+// navigateur, avec la liste des masquages du compte connecté chargée depuis le serveur (pas localStorage, pour
+// suivre le compte d'un appareil à l'autre). Même sémantique qu'un acquittement : réapparaît si l'épisode change.
+etat.masquagesPersonnels = {}; // cle -> { depuis, jusqua }
+function masqueePersonnellement(cle, depuis) {
+  const m = cle && etat.masquagesPersonnels[cle];
+  if (!m) return false;
+  if (m.jusqua && m.jusqua < Date.now()) return false;
+  if (m.depuis && depuis && m.depuis !== depuis) return false; // nouvel épisode : masquage caduc
+  return true;
+}
+async function chargerMasquagesPersonnels() {
+  if (!etat.membre) return;
+  try { etat.masquagesPersonnels = await api('/api/alertes/masquages-personnels'); } catch { return; }
+  try { rendreReseau(); } catch { /* panneau pas encore prêt */ }
+}
+
 // ---- Favoris et « mes nœuds » du compte (Meshtastic : numéro ; MeshCore : clé publique) ------------------
 etat.suivis = { favoris: new Set(), administres: new Set(), auto: new Set() };
 const idSuivi = (x) => String(x);
@@ -1175,6 +1199,26 @@ async function acquitterAlerte(bouton) {
     await postJson('/api/alertes/acquitter', { cle, depuis: depuis ? Number(depuis) : null, duree: duree === '' ? null : Number(duree) });
     annonce(duree === '' ? '✔ Alerte acquittée (toujours, jusqu’au prochain épisode)' : `✔ Alerte acquittée pour ${duree} h`, 'info');
     if (ligne) ligne.remove(); // retrait immédiat ; confirmé par le serveur au prochain rafraîchissement (30 s au plus)
+  } catch (e) { annonce('⚠ ' + e.message, 'erreur'); }
+}
+// Masquage personnel d'une alerte (🙈) : même menu que l'acquittement ✓, mais ne masque que pour le compte
+// connecté (voir masquages-personnels.js côté serveur). N'attend pas le prochain cycle de diffusion (30 s) :
+// la liste locale etat.masquagesPersonnels est mise à jour tout de suite et l'alerte retirée de l'affichage.
+function ouvrirMenuMasque(bouton) {
+  const [cle, depuis] = bouton.dataset.masqueMenu.split('|');
+  bouton.parentElement.innerHTML = `<small class="acquit-label" title="Masque cette alerte pour vous seul(e) pendant la durée choisie ; elle reste visible pour les autres comptes et réapparaît si le problème persiste ensuite. « Toujours » = masquée jusqu'au prochain nouvel épisode.">Masquer pour moi pendant :</small> `
+    + [[1, '1 h'], [6, '6 h'], [24, '24 h'], ['', 'Toujours']]
+    .map(([h, lib]) => `<button type="button" class="mini" data-masque="${esc(cle)}|${depuis}|${h}">${lib}</button>`).join('')
+    + ` <button type="button" class="mini" data-masque-annule="1" title="Annuler, laisser l'alerte visible">✕</button>`;
+}
+async function masquerAlertePersonnel(bouton) {
+  const [cle, depuis, duree] = bouton.dataset.masque.split('|');
+  const ligne = bouton.closest('.alerte');
+  try {
+    const r = await postJson('/api/alertes/masquer-personnel', { cle, depuis: depuis ? Number(depuis) : null, duree: duree === '' ? null : Number(duree) });
+    etat.masquagesPersonnels[cle] = r.masquage;
+    annonce(duree === '' ? '🙈 Alerte masquée pour vous (toujours, jusqu’au prochain épisode)' : `🙈 Alerte masquée pour vous pendant ${duree} h`, 'info');
+    if (ligne) ligne.remove();
   } catch (e) { annonce('⚠ ' + e.message, 'erreur'); }
 }
 // Boutons ☆ Favori / 🛠 J'administre d'une fiche
@@ -7975,6 +8019,7 @@ async function demarrer() {
   chargerNouveaux(); setInterval(chargerNouveaux, 300000);
   chargerBavards(); setInterval(chargerBavards, 900000);
   chargerSuivis(); setInterval(rendreMesNoeuds, 60000); setInterval(chargerSuivis, 600000);
+  chargerMasquagesPersonnels(); setInterval(chargerMasquagesPersonnels, 600000);
   chargerChemins(); setInterval(chargerChemins, 300000);
   chargerSanteCarte(); setInterval(chargerSanteCarte, 60000);
   chargerFederation(); setInterval(chargerFederation, 600000);

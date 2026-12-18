@@ -28,6 +28,7 @@ const VERSION = require('../package.json').version;
 const { calculerVoisins, calculerRegions } = require('./voisins');
 const { creerInstallations } = require('./installations');
 const { creerAcquittements } = require('./acquittements');
+const { creerMasquagesPersonnels } = require('./masquages-personnels');
 const { creerAsymetrie } = require('./asymetrie');
 const { creerCouvertureMesuree } = require('./couverture-mesuree');
 const { creerHistorique } = require('./historique');
@@ -49,6 +50,7 @@ const { creerCommunes } = require('./communes');
 const { construireDossierCommune } = require('./dossier-pcs');
 const installations = creerInstallations(path.dirname(config.fichierBase));
 const acquittements = creerAcquittements(path.dirname(config.fichierBase));
+const masquagesPersonnels = creerMasquagesPersonnels(path.dirname(config.fichierBase));
 let federation = null; // créée une fois le réseau prêt (voir plus bas)
 // Zone « département + voisins », recalculée si le département ou sa zone changent (installation, réglages)
 let cacheVoisins = { cle: null, val: null };
@@ -504,6 +506,35 @@ app.post('/api/alertes/annuler', (req, res) => {
 app.get('/api/alertes/acquittements', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
   res.json(acquittements.toutes());
+});
+
+// Masquage PERSONNEL d'une alerte (voir masquages-personnels.js) : contrairement à l'acquittement ci-dessus, ouvert
+// à tout compte connecté (membre simple inclus), et n'affecte que ce compte — jamais les autres, même gestionnaires.
+// Le navigateur applique le filtre lui-même (voir /api/alertes/masquages-personnels et app.js, rendreReseau) car la
+// diffusion WebSocket de l'état (diffuser()) est la même trame pour tous les comptes connectés : une liste différente
+// par compte à chaque battement obligerait à sérialiser l'état une fois par compte, ce qui n'a pas été fait ici.
+app.post('/api/alertes/masquer-personnel', (req, res) => {
+  if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  const c = utilisateur(req);
+  if (!c) return res.status(401).json({ erreur: 'Connexion requise' }); // démo lecture seule : pas de compte à qui rattacher le masquage
+  try {
+    const { cle, depuis, duree } = req.body || {};
+    const r = masquagesPersonnels.masquer(c.id, cle, depuis, duree);
+    res.json({ ok: true, masquage: r });
+  } catch (e) { res.status(400).json({ erreur: e.message }); }
+});
+app.post('/api/alertes/masquer-personnel/annuler', (req, res) => {
+  if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  const c = utilisateur(req);
+  if (!c) return res.status(401).json({ erreur: 'Connexion requise' });
+  res.json({ ok: masquagesPersonnels.annuler(c.id, (req.body || {}).cle) });
+});
+// Masquages personnels du compte connecté (clé -> {depuis, jusqua}), pour que le navigateur filtre lui-même les
+// alertes à l'affichage, sur cet appareil comme sur un autre (stockage serveur, pas localStorage)
+app.get('/api/alertes/masquages-personnels', (req, res) => {
+  if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  const c = utilisateur(req);
+  res.json(c ? masquagesPersonnels.deCompte(c.id) : {});
 });
 
 // Couverture mesurée : mesures réelles (position de l'émetteur, passerelle qui reçoit, SNR), par cellule hexagonale (≈ 300 m de rayon)
