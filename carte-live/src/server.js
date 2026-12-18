@@ -2096,7 +2096,8 @@ app.get('/api/messages/:rowid/parcours', (req, res) => {
 });
 app.get('/api/noeuds/:num/trames', (req, res) => {
   const n = Number(req.params.num) >>> 0;
-  const filtre = FILTRES_TRAMES[req.query.filtre] ? req.query.filtre : 'emis';
+  // correction : Object.hasOwn — « ?filtre=constructor » prenait une propriété héritée d'Object et plantait la requête SQL
+  const filtre = Object.hasOwn(FILTRES_TRAMES, String(req.query.filtre)) ? String(req.query.filtre) : 'emis';
   const taille = Math.min(Math.max(Number(req.query.taille) || 25, 5), 100);
   const page = Math.max(Number(req.query.page) || 1, 1);
   const port = req.query.port ? String(req.query.port).slice(0, 20) : null;
