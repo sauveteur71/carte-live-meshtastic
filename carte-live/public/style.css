@@ -478,16 +478,19 @@ table.comptes select { padding: 4px 6px; width: auto; }
 .etape.echec span:last-child { color: var(--critique); }
 .etape.en_cours span:last-child { color: var(--attention); }
 .alerte.attention { border-left: 3px solid var(--attention); padding: 6px 8px; margin-bottom: 8px; font-size: 12px; background: rgba(255,181,71,.08); border-radius: 6px; }
-.onglets { overflow-x: auto; scrollbar-width: none; }
-.onglets::-webkit-scrollbar { display: none; }
-.onglets button { padding: 10px 7px 9px !important; font-size: 10.5px !important; white-space: nowrap; flex: none; }
+/* Les noms d'onglet (ex. « Statistiques ») ne doivent ni se tronquer ni se chevaucher : une seule ligne,
+   blanc insécable, défilement horizontal léger si trop d'onglets pour la largeur du panneau (barre fine,
+   visible au survol/scroll plutôt qu'invisible en permanence). ⧉/‹ restent accessibles en bout de ligne. */
+.onglets { overflow-x: auto; scrollbar-width: thin; flex-wrap: nowrap; padding-right: 0; position: relative; }
+.onglets::-webkit-scrollbar { height: 5px; }
+.onglets::-webkit-scrollbar-thumb { background: var(--bord); border-radius: 4px; }
+.onglets button { padding: 10px 9px 9px !important; font-size: 11px !important; white-space: nowrap; flex: none; }
+.onglets .detacher, .onglets .replier { position: sticky; background: var(--surface); z-index: 1; }
+.onglets .detacher { right: 22px; }
+.onglets .replier { right: 0; }
 .fiche .boutons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fiche .boutons button { white-space: nowrap; }
 .form-gestion input, .form-gestion select { width: 100%; box-sizing: border-box; min-width: 0; }
-/* Onglets du panneau sur deux lignes si besoin (7 onglets en mode admin) */
-.onglets { flex-wrap: wrap; overflow: visible; row-gap: 0; padding-right: 26px; position: relative; }
-.onglets button[data-onglet] { flex: 1 0 auto; padding: 9px 6px 8px !important; text-align: center; }
-.onglets .replier { position: absolute; right: 2px; top: 2px; }
 svg.profil .zone-profil { cursor: crosshair; }
 svg.profil .curseur-profil line { stroke: #fff; stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
 svg.profil .curseur-profil circle { fill: #ff5c6c; stroke: #fff; stroke-width: 1.5; }
@@ -1468,7 +1471,9 @@ body[data-niveau="simple"] .niv-op, body[data-niveau="simple"] .niv-exp, body[da
 body[data-niveau="simple"] [data-niveau="operateur"], body[data-niveau="simple"] [data-niveau="expert"], body[data-niveau="operateur"] [data-niveau="expert"] { display: none !important; }
 .groupes { display: flex; gap: 0; padding: 6px 0 0 2px; position: relative; flex: none; border-bottom: 1px solid var(--bord); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .groupes::-webkit-scrollbar { display: none; }
-.groupes button[data-groupe] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; background: none; border: 0; border-bottom: 3px solid transparent; padding: 9px 2px 8px; letter-spacing: -0.01em; cursor: pointer; color: var(--texte); font-size: 12.5px; font-weight: 600; white-space: nowrap; position: relative; }
+/* flex: 0 0 auto (ne rétrécit pas) : un nom d'onglet (ex. « Gérer ») ne doit jamais devenir illisible par
+   rétrécissement forcé ; au-delà de la largeur du panneau, le défilement horizontal de .groupes prend le relais. */
+.groupes button[data-groupe] { flex: 0 0 auto; background: none; border: 0; border-bottom: 3px solid transparent; padding: 9px 8px 8px; letter-spacing: -0.01em; cursor: pointer; color: var(--texte); font-size: 12.5px; font-weight: 600; white-space: nowrap; position: relative; }
 .groupes button[data-groupe].actif { color: var(--accent); border-bottom-color: var(--accent); }
 .groupes button[data-groupe]:hover { background: rgba(255,255,255,.05); }
 .groupes .aide-onglet { flex: none; width: 24px; height: 24px; padding: 0; margin: 0 2px 0 4px; align-self: center; border-radius: 50%; border: 1.5px solid var(--doux); background: none; color: var(--texte); font-weight: 700; cursor: pointer; }
