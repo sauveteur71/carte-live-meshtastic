@@ -99,6 +99,23 @@ body.theme-clair .outils .admin.connecte { border-color: #a35a00; color: #a35a00
 .liste-alertes .alerte { border-left: 3px solid var(--attention); background: rgba(255,181,71,.07); padding: 7px 10px; border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
 .liste-alertes .alerte.critique { border-left-color: var(--critique); background: rgba(255,92,108,.08); }
 .alerte small { color: var(--tres-doux); display: block; }
+/* (A) Boutons d'une alerte : « ✓ Pour tous » (gestion, une action forte qui touche tout le monde) se distingue
+   visuellement de « 🙈 Pour moi » (perso, neutre), pas seulement par l'icône — important au doigt sur mobile,
+   où l'infobulle title= n'apparaît jamais. */
+.alerte-acquit { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.alerte-acquit button.mini { font-size: 11px; padding: 2px 7px; min-width: 0; }
+.alerte-acquit .acquit-tous { border-color: var(--critique); color: var(--critique); font-weight: 700; }
+.alerte-acquit .acquit-tous:hover, .alerte-acquit .acquit-tous:focus-visible { background: rgba(255,92,108,.14); }
+.alerte-acquit .masque-moi { color: var(--doux); }
+/* (C) Ligne discrète « X alerte(s) masquée(s) » sous la liste, panneau « Voir / Réafficher » */
+.masques-recap { margin: 2px 0 8px; }
+.masques-recap summary { cursor: pointer; font-size: 12px; color: var(--doux); padding: 4px 2px; list-style: none; }
+.masques-recap summary::-webkit-details-marker { display: none; }
+.masques-recap .lien-voir { color: var(--accent); margin-left: 4px; }
+.masque-ligne { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-bottom: 1px solid var(--bord); font-size: 12px; }
+.masque-ligne:last-child { border-bottom: 0; }
+.masque-ligne .titre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.masque-ligne .titre small { display: block; color: var(--tres-doux); }
 
 .ligne { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 7px 6px; border-radius: 7px; cursor: pointer; }
 .ligne:hover { background: rgba(255,255,255,.04); }
