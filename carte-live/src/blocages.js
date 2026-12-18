@@ -8,7 +8,9 @@
 //   bloquer durablement un administrateur en se trompant exprès.
 // - Un code de double authentification faux compte comme un échec ; un code simplement demandé, non.
 // - Une connexion réussie efface les échecs de l'adresse et du compte.
-// - Sur le réseau local ou par Tailscale, la suspension d'un compte ne s'applique pas (seul le blocage d'adresse).
+// - Sur le réseau local ou par Tailscale, la suspension d'un compte ne s'applique pas (seul le blocage d'adresse),
+//   mais seulement pour une connexion directe : derrière un proxy inversé, l'adresse « locale » est annoncée par un
+//   en-tête que le client peut écrire lui-même, elle ne suffit donc pas à lever la suspension.
 // - Les blocages sont gardés sur disque (un redémarrage ne les lève pas) ; un administrateur peut débloquer.
 
 const fs = require('fs');
@@ -35,11 +37,16 @@ function creerBlocages(config, journal) {
   const cleCompte = (id) => 'compte:' + String(id || '').trim().toLowerCase().slice(0, 64);
 
   // Blocage en cours : null ou { jusqua, type }
-  function bloque(ip, identifiant) {
+  // correction (sécurité) : « transmise » = l'adresse vient d'un en-tête X-Forwarded-For (proxy de confiance).
+  // Une adresse annoncée par un en-tête ne prouve pas que le visiteur est sur le réseau local : derrière un
+  // proxy qui recopie l'en-tête du client (Docker Desktop, Docker rootless, proxy mal réglé), il suffisait
+  // d'envoyer « X-Forwarded-For: 192.168.x.y » pour échapper à la suspension du compte, en changeant d'adresse à
+  // chaque essai (essais illimités). L'exception « réseau local » ne vaut plus que pour une connexion directe.
+  function bloque(ip, identifiant, transmise = false) {
     const t = Date.now();
     const a = etat[cleIp(ip)];
     if (a && a.jusqua > t) return { jusqua: a.jusqua, type: 'ip' };
-    if (identifiant && !local(ip)) {
+    if (identifiant && (transmise || !local(ip))) {
       const c = etat[cleCompte(identifiant)];
       if (c && c.jusqua > t) return { jusqua: c.jusqua, type: 'compte' };
     }

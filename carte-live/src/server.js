@@ -2631,11 +2631,13 @@ app.get('/api/notifications', (req, res) => {
 function nomNoeudServeur(num) { try { const n = stockage.q.noeud.get(num >>> 0); return (n && (n.nom_long || n.nom_court)) || '!' + (num >>> 0).toString(16); } catch { return '!' + (num >>> 0).toString(16); } }
 
 // Blocage après 3 échecs (adresse et compte), voir blocages.js
+// Adresse du client annoncée par un proxy (X-Forwarded-For) plutôt que vue directement : voir blocages.bloque
+const adresseTransmise = (req) => !!(req.headers['x-forwarded-for'] || req.headers.forwarded);
 const blocages = require('./blocages').creerBlocages(config, journal);
 const heureBlocage = (t) => new Date(t).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
 app.post('/api/connexion', (req, res) => {
   const b0 = req.body || {};
-  const bl = blocages.bloque(req.ip, b0.identifiant);
+  const bl = blocages.bloque(req.ip, b0.identifiant, adresseTransmise(req));
   if (bl) {
     audit.noter(String(b0.identifiant || '').slice(0, 32) || null, req.ip, 'connexion refusée', `bloqué (${bl.type === 'ip' ? 'adresse' : 'compte'}) jusqu’à ${heureBlocage(bl.jusqua)}`, false);
     return res.status(429).json({ erreur: `Trop d’échecs de connexion : ${bl.type === 'ip' ? 'cette adresse est bloquée' : 'ce compte est suspendu'} jusqu’à ${heureBlocage(bl.jusqua)}. Un administrateur peut débloquer.`, bloqueJusqua: bl.jusqua });
@@ -4789,7 +4791,7 @@ app.post('/api/secours/:code/connexion', (req, res) => {
   // adresses. Même mécanisme que /api/connexion ; clé composée (code d'espace + identifiant) pour qu'un même nom
   // de compte dans deux espaces différents ne partage pas son compteur d'échecs.
   const cleCompte = `secours:${e.code}:${b.identifiant}`;
-  const bl = blocages.bloque(req.ip, cleCompte);
+  const bl = blocages.bloque(req.ip, cleCompte, adresseTransmise(req));
   if (bl) return res.status(429).json({ erreur: `Trop d’échecs de connexion : ${bl.type === 'ip' ? 'cette adresse est bloquée' : 'ce compte est suspendu'} jusqu’à ${heureBlocage(bl.jusqua)}.`, bloqueJusqua: bl.jusqua });
   if (limiter('secours:' + req.ip, false)) return res.status(429).json({ erreur: 'Trop de tentatives, réessayez dans 15 minutes' });
   try {
