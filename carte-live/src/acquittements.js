@@ -7,6 +7,11 @@
 const { ecrireSur, lireJson } = require('./fichiers');
 const path = require('path');
 
+// correction (sécurité) : « depuis » limité à une date en millisecondes (un texte de plusieurs Ko était gardé tel
+// quel) et nombre total d'acquittements plafonné (les plus anciens sont oubliés), comme masquages-personnels.js.
+const MAX_ACQUITTEMENTS = 2000;
+const dateOuNull = (v) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n > 0 ? n : null; };
+
 function creerAcquittements(dossier) {
   const fichier = path.join(dossier, 'acquittements.json');
   let donnees = {};
@@ -30,7 +35,12 @@ function creerAcquittements(dossier) {
       if (!cle) throw new Error('Clé d’alerte manquante');
       const h = duree === undefined || duree === null || duree === '' ? null : Number(duree);
       if (h != null && (!Number.isFinite(h) || h <= 0 || h > 24 * 90)) throw new Error('Durée invalide (en heures, ou vide pour « toujours »)');
-      donnees[cle] = { depuis: depuis || null, jusqua: h ? Date.now() + h * 3600000 : null, par: par || null, le: Date.now() };
+      const autres = Object.keys(donnees).filter((k) => k !== cle);
+      if (autres.length >= MAX_ACQUITTEMENTS) {
+        autres.sort((x, y) => (donnees[x].le || 0) - (donnees[y].le || 0));
+        for (const k of autres.slice(0, autres.length - MAX_ACQUITTEMENTS + 1)) delete donnees[k];
+      }
+      donnees[cle] = { depuis: dateOuNull(depuis), jusqua: h ? Date.now() + h * 3600000 : null, par: par ? String(par).slice(0, 80) : null, le: Date.now() };
       sauver();
       return donnees[cle];
     },

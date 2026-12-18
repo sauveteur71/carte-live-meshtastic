@@ -9,6 +9,13 @@
 const { ecrireSur, lireJson } = require('./fichiers');
 const path = require('path');
 
+// correction (sécurité) : sans plafond, un seul compte membre pouvait créer des milliers de masquages (clés
+// inventées, « depuis » de plusieurs Ko) : le fichier, réécrit en entier et de façon synchrone à chaque appel,
+// atteignait 25 Mo en 2 minutes et bloquait tout le serveur. Plafond par compte (les plus anciens sont oubliés, rien
+// n'est refusé à l'utilisateur) et « depuis » limité à une date en millisecondes.
+const MAX_PAR_COMPTE = 300;
+const dateOuNull = (v) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n > 0 ? n : null; };
+
 function cleCompte(compteId, cle) {
   return `${compteId}::${String(cle || '').trim().slice(0, 120)}`;
 }
@@ -37,7 +44,13 @@ function creerMasquagesPersonnels(dossier) {
       const h = duree === undefined || duree === null || duree === '' ? null : Number(duree);
       if (h != null && (!Number.isFinite(h) || h <= 0 || h > 24 * 90)) throw new Error('Durée invalide (en heures, ou vide pour « toujours »)');
       const k = cleCompte(compteId, cle);
-      donnees[k] = { compteId, cle, depuis: depuis || null, jusqua: h ? Date.now() + h * 3600000 : null, le: Date.now() };
+      // Plafond atteint : on oublie le masquage le plus ancien de CE compte (jamais celui d'un autre)
+      const miens = Object.entries(donnees).filter(([kk, m]) => m.compteId === compteId && kk !== k);
+      if (miens.length >= MAX_PAR_COMPTE) {
+        miens.sort((x, y) => (x[1].le || 0) - (y[1].le || 0));
+        for (const [kk] of miens.slice(0, miens.length - MAX_PAR_COMPTE + 1)) delete donnees[kk];
+      }
+      donnees[k] = { compteId, cle, depuis: dateOuNull(depuis), jusqua: h ? Date.now() + h * 3600000 : null, le: Date.now() };
       sauver();
       return donnees[k];
     },
