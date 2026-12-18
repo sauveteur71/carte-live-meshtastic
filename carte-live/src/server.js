@@ -225,7 +225,8 @@ const DEMO_LECTURE = [
   /^\/api\/(sante-carte|reglages|diagnostic|alertes-officielles|passerelle|signalements|releves|ecoutes|fond-hors-ligne|balises)$/,
   /^\/api\/maintenance\/[\w-]+$/, /^\/api\/envoi$/, /^\/api\/equipes$/, /^\/api\/firmware\/(info|modules)$/, /^\/api\/radio\/modules$/, /^\/rapport$/,
 ];
-const SECRET_DEMO = /(mot_?de_?passe|motdepasse|password|^pass$|psk|secret|jeton|token|e?mail|channel_?url|urlcanal|privee|private|admin_?keys?|clesadmin|^contact$|telephone|^(hote|ip|host|adresse|url|mqttUrl|urlMqtt|utilisateur|auteur|par)$)/i;
+// « proprietaire » ajouté (défense en profondeur) : nom du propriétaire d'un site relais, donnée personnelle
+const SECRET_DEMO = /(mot_?de_?passe|motdepasse|password|^pass$|psk|secret|jeton|token|e?mail|channel_?url|urlcanal|privee|private|admin_?keys?|clesadmin|^contact$|telephone|^proprietaire$|^(hote|ip|host|adresse|url|mqttUrl|urlMqtt|utilisateur|auteur|par)$)/i;
 function nettoyerDemo(v, cle = '', prof = 0) {
   if (prof > 12 || v == null) return v;
   if (Array.isArray(v)) return v.map((x) => nettoyerDemo(x, cle, prof + 1));
@@ -477,7 +478,10 @@ app.post('/api/noeuds/:num/autorisation', (req, res) => {
 });
 app.get('/api/installations', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
-  const admin = estAdmin(req), t = installations.toutes();
+  // correction (sécurité) : en démonstration (X-Demo, visiteur sans compte), estAdmin() est vrai pour la lecture ;
+  // les champs privés (propriétaire du site, contact) partaient alors en clair (le filtre nettoyerDemo ne masquait que
+  // « contact »). Un visiteur anonyme voyait le nom du propriétaire de chaque site, que même un membre ne voit pas.
+  const admin = estAdmin(req) && !req.demoLecture, t = installations.toutes();
   res.json(Object.fromEntries(Object.keys(t).map((k) => [k, installations.lire(k, admin)])));
 });
 
