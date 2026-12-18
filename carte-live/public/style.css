@@ -396,6 +396,16 @@ body.mode-viseur #carte, body.mode-viseur .leaflet-interactive { cursor: crossha
 .menu-contexte { display: flex; flex-direction: column; gap: 4px; }
 .menu-contexte button { background: var(--surface-2); border: 1px solid var(--bord); border-radius: 6px; padding: 6px 10px; cursor: pointer; text-align: left; color: var(--texte); }
 .menu-contexte button:hover { border-color: var(--accent); }
+/* (F) Encadré diagnostic d'une fiche de nœud en alerte : avant les coordonnées, pour aller droit à la cause
+   probable et à l'action sur un téléphone, sans faire défiler 5 formats de coordonnées d'abord. */
+.diag-alerte { border-left: 3px solid var(--attention); background: rgba(255,181,71,.08); border-radius: 0 6px 6px 0; padding: 7px 10px; margin: 8px 0; font-size: 13px; }
+.diag-alerte.critique { border-left-color: var(--critique); background: rgba(255,92,108,.08); }
+.diag-alerte div { margin-top: 2px; color: var(--doux); }
+/* Repli des formats de coordonnées (GPS/DMS/UTM/MGRS/DFCI) sur téléphone, derrière le diagnostic ci-dessus */
+.coords-repli { margin: 10px 0; }
+.coords-repli summary { cursor: pointer; font-size: 13px; color: var(--doux); list-style: none; padding: 2px 0; }
+.coords-repli summary::-webkit-details-marker { display: none; }
+.coords-repli .coords { margin-top: 6px; }
 .coords { background: var(--surface-2); border: 1px solid var(--bord); border-radius: 8px; padding: 8px 10px; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
 .coords-l { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
 .coords-l > span { color: var(--tres-doux); width: 34px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }

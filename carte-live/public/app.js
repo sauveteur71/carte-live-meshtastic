@@ -3373,6 +3373,29 @@ function badgeAutonomie(a) {
   const critique = a.jours <= 3;
   return `<span class="badge ${critique ? 'critique' : a.jours <= 10 ? 'attention' : ''}" title="Estimation : ${a.batterieActuelle} % de batterie, environ ${Math.abs(a.pentePourJour)} % perdus par jour en moyenne récemment. Ordre de grandeur, pas une mesure précise.">🔋 ${a.plafonne ? '> ' : '≈ '}${a.jours} j d’autonomie</span>`;
 }
+// (F) Encadré diagnostic d'un nœud en alerte : une phrase de cause probable + une action, avant les formats de
+// coordonnées. Priorité à la cause la plus facilement vérifiable sur le terrain (batterie, puis silence radio),
+// sinon reprend le message de l'alerte telle quelle. Vide si le nœud n'est pas en alerte.
+function blocDiagnosticNoeud(n, alertesNoeud) {
+  if (!alertesNoeud || !alertesNoeud.length) return '';
+  const depuis = ilYa(n.dernierVu).replace('il y a ', '');
+  let constat, cause, action;
+  if (n.batterie != null && n.batterie <= 100 && n.batterie <= (etat.config.seuils.batterieCritique || 15)) {
+    constat = tr(`Batterie à ${n.batterie} % au dernier message, il y a ${depuis}`);
+    cause = tr('batterie à plat');
+    action = tr('vérifier le panneau solaire ou la batterie');
+  } else if (n.dernierVu != null && Date.now() - n.dernierVu > etat.config.seuils.muetMinutes * 60000) {
+    constat = tr(`Silencieux depuis ${depuis}`);
+    cause = tr('coupure d’alimentation ou panne radio');
+    action = tr('vérifier l’alimentation, l’antenne ou l’emplacement du relais');
+  } else {
+    constat = alertesNoeud[0].message;
+    cause = tr('voir le détail ci-dessous');
+    action = tr('consulter l’alerte complète plus bas sur cette fiche');
+  }
+  const critique = alertesNoeud.some((a) => a.niveau === 'critique');
+  return `<div class="diag-alerte ${critique ? 'critique' : 'attention'}"><b>⚠ ${tr('Diagnostic')}</b><div>${esc(constat)} → ${tr('cause probable')} : ${esc(cause)}. ${tr('Action')} : ${esc(action)}.</div></div>`;
+}
 async function ouvrirFiche(num) {
   // D'où vient cette fiche : seul l'écran qui l'ouvre juste avant (registre des relais, liste d'un département)
   // demande qu'on y revienne en la fermant. Ouverte depuis la carte, la recherche ou une autre fiche : retour à la carte.
@@ -3423,7 +3446,10 @@ async function ouvrirFiche(num) {
   $('#fiche-contenu').innerHTML = `
     <h2>${esc(n.nomLong || n.id)}</h2>
     <div class="ident">${esc(n.nomCourt || '')} · ${esc(n.id)} · ${n.num} ${boutonsSuivi(n.num)}</div>
-    ${blocCoords(n.lat, n.lon, { alt: n.alt, approx: !etat.membre && !n.infrastructure && etat.config.precisionPublique >= 0 })}
+    ${blocDiagnosticNoeud(n, alertesNoeud)}
+    ${matchMedia('(max-width: 700px)').matches
+      ? `<details class="coords-repli"><summary>${tr('Autres formats de coordonnées')} ▾</summary>${blocCoords(n.lat, n.lon, { alt: n.alt, approx: !etat.membre && !n.infrastructure && etat.config.precisionPublique >= 0 })}</details>`
+      : blocCoords(n.lat, n.lon, { alt: n.alt, approx: !etat.membre && !n.infrastructure && etat.config.precisionPublique >= 0 })}
     ${n.lat == null ? '<div class="note">📍 Aucune position reçue : ce nœud n’est pas perdu, il ne partage pas sa position. Depuis le firmware 2.8, la diffusion de la position est coupée par défaut et la position exacte n’est jamais envoyée sur un canal public. Son propriétaire peut l’activer dans l’appli Meshtastic (Position), sur un canal privé pour une position exacte.</div>' : flou ? `<div class="note">📍 Position volontairement floutée par le nœud (${precisionTexte(n.precision)}) : il se trouve quelque part dans le cercle pointillé, pas forcément sur le point.</div>` : ''}
     <div class="badges">
       <span class="badge ${n.statut}">${{ actif: 'Actif', recent: 'Récent', inactif: 'Inactif' }[n.statut]}</span>
