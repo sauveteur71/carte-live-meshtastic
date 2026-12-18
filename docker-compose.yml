@@ -14,9 +14,11 @@ services:
       FICHIER_BASE: /data/carte-live.db
     ports:
       - "${CARTE_PORT:-8095}:8095"
-      # Agents (module USB sur un PC, module d'un autre réseau) : réseau local ou VPN (Tailscale) uniquement,
-      # ne jamais rediriger ce port sur la box Internet
-      - "${AGENTS_PORT_HOTE:-4404}:4404"
+      # Agents (module USB sur un PC, module d'un autre réseau) : par défaut, port accessible seulement
+      # depuis cette machine (127.0.0.1). Pour l'ouvrir au réseau local ou à Tailscale, mettez dans votre
+      # .env : AGENTS_INTERFACE=0.0.0.0 (ou l'adresse Tailscale de la machine). Ne jamais rediriger ce
+      # port sur la box Internet.
+      - "${AGENTS_INTERFACE:-127.0.0.1}:${AGENTS_PORT_HOTE:-4404}:4404"
     volumes:
       # Base, comptes, réglages et cache du relief : à sauvegarder
       - donnees:/data

@@ -14,7 +14,7 @@ Inscriptions : fermées, sur validation ou ouvertes (*Gestion › Réglages*).
 - **Journal d'audit** (*Gestion › Journal*) : connexions, refus, programmation, comptes, réglages. Les mots de passe n'y figurent jamais.
 
 ## Réseau
-- **Port 4404 (agents)** : jamais ouvert sur Internet ; réseau local ou VPN (Tailscale).
+- **Port 4404 (agents)** : jamais ouvert sur Internet ; réseau local ou VPN (Tailscale). Avec `docker-compose.yml`, ce port n'est publié que sur cette machine (127.0.0.1) par défaut ; pour l'ouvrir au réseau local ou à Tailscale, réglez `AGENTS_INTERFACE` dans votre `.env` (ex. `AGENTS_INTERFACE=0.0.0.0`).
 - Derrière un proxy inversé, une requête n'est jamais considérée comme « locale » : l'installation demande alors toujours un code.
 - Les clés des canaux et les mots de passe MeshCore sont gardés dans des fichiers privés du serveur, et sauvegardés chaque nuit (*Gestion › Sauvegardes*).
 
