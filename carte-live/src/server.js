@@ -5581,9 +5581,33 @@ ${config.meshcore && config.meshcore.actif ? `<h2>Nœuds MeshCore connus${mcTron
 <p class="note">Positions arrondies (comme sur la carte publique) : elles ne donnent pas l’adresse exacte d’un particulier.</p>
 </body></html>`);
 });
+// correction (sécurité) : chaque signalement avec envoi radio part en LoRa (point de passage + texte sur chaque canal
+// choisi, jusqu'à 8). Sans limite, un simple compte membre (inscriptions ouvertes possibles) pouvait, par un script,
+// créer ou renvoyer des signalements en boucle et saturer le canal (temps d'émission, duty cycle 868 MHz).
+// Membres : 6 signalements envoyés par radio par 10 min ; gestionnaires et administrateurs : pas de limite (crise).
+// Renvoi d'un même signalement : une fois par minute au plus, pour tout le monde.
+const SIG_RADIO_MAX = 6, SIG_RADIO_FENETRE = 10 * 60000, SIG_RENVOI_MS = 60000;
+const sigRadioPar = new Map(), sigRenvoi = new Map();
+const sigAvecRadio = (b) => (Array.isArray(b.mt) ? b.mt.length > 0 : b.mt != null && b.mt !== '') || (b.mc != null && b.mc !== '');
+function limiteSigRadio(req, u) {
+  if (estGestion(req)) return null;
+  const t = Date.now(), l = (sigRadioPar.get(u.id) || []).filter((x) => t - x < SIG_RADIO_FENETRE);
+  if (l.length >= SIG_RADIO_MAX) { sigRadioPar.set(u.id, l); return Math.ceil((SIG_RADIO_FENETRE - (t - l[0])) / 60000); }
+  l.push(t); sigRadioPar.set(u.id, l);
+  return null;
+}
+setInterval(() => {
+  const t = Date.now();
+  for (const [k, l] of sigRadioPar) if (!l.some((x) => t - x < SIG_RADIO_FENETRE)) sigRadioPar.delete(k);
+  for (const [k, h] of sigRenvoi) if (t - h > SIG_RENVOI_MS) sigRenvoi.delete(k);
+}, 10 * 60000).unref();
 app.post('/api/signalements', async (req, res) => {
   const u = utilisateur(req);
   if (!u) return res.status(401).json({ erreur: 'Connexion requise' });
+  if (sigAvecRadio(req.body || {})) {
+    const min = limiteSigRadio(req, u);
+    if (min) return res.status(429).set('Retry-After', String(min * 60)).json({ erreur: `Trop de signalements envoyés par radio : réessayez dans ${min} min (protège le canal radio)` });
+  }
   try { res.json(await signalements.creer(req.body || {}, nomCompte(u))); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 app.post('/api/signalements/:id/terminer', async (req, res) => {
@@ -5593,7 +5617,12 @@ app.post('/api/signalements/:id/terminer', async (req, res) => {
 });
 app.post('/api/signalements/:id/renvoyer', async (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
-  try { res.json(await signalements.renvoyer(String(req.params.id))); } catch (e) { res.status(400).json({ erreur: e.message }); }
+  const id = String(req.params.id), dernier = sigRenvoi.get(id) || 0;
+  if (Date.now() - dernier < SIG_RENVOI_MS) return res.status(429).json({ erreur: `Signalement déjà renvoyé il y a moins d’une minute : attendez ${Math.ceil((SIG_RENVOI_MS - (Date.now() - dernier)) / 1000)} s` });
+  const u = utilisateur(req);
+  if (u) { const min = limiteSigRadio(req, u); if (min) return res.status(429).json({ erreur: `Trop de signalements envoyés par radio : réessayez dans ${min} min (protège le canal radio)` }); }
+  sigRenvoi.set(id, Date.now());
+  try { res.json(await signalements.renvoyer(id)); } catch (e) { res.status(400).json({ erreur: e.message }); }
 });
 // ---- Passerelle inter-réseaux Meshtastic ⇄ MeshCore (activée par l'admin dans son panneau ; PASSERELLE=0 l'interdit) ----
 if (!config.passerelle.interdite) {

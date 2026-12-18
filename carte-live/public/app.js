@@ -2194,7 +2194,8 @@ async function envoyerSigEnAttente() {
   let partis = 0;
   for (const s of l) {
     try { await postJson('/api/signalements', { ...s, details: `${s.details ? s.details + ' ' : ''}(signalé hors réseau à ${new Date(s.heureLocale).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})`.trim() }); partis++; }
-    catch (e) { if (/fetch|réseau|network|Failed/i.test(e.message)) reste.push(s); else annonce(`⚠ Signalement « ${s.titre} » refusé : ${e.message}`, 'erreur'); }
+    // 429 : limite d'envois radio atteinte (voir server.js) — le signalement reste dans la file, renvoyé plus tard
+    catch (e) { if (e.statut === 429 || /fetch|réseau|network|Failed/i.test(e.message)) reste.push(s); else annonce(`⚠ Signalement « ${s.titre} » refusé : ${e.message}`, 'erreur'); }
   }
   ecrireLs(CLE_SIG_ATTENTE, reste);
   envoiSigEnCours = false;
