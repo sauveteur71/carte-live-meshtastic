@@ -325,6 +325,11 @@ function initCarte() {
     'Noms des lieux': L.tileLayer(wmts('GEOGRAPHICALNAMES.NAMES'), { maxZoom: 19, maxNativeZoom: 18, className: 'noms-ign', attribution: ign }),
     'Points de repère': L.layerGroup(),
   };
+  // Courbes de niveau hors ligne : calculées depuis le même MNT que l'estompage (aucun service tiers), donc
+  // proposées seulement si le fond hors ligne a été téléchargé et le relief est chargé sur ce serveur.
+  if (fhl && etat.config.reliefPret) {
+    surcouches['Courbes de niveau (hors ligne)'] = L.tileLayer('/api/relief/courbes/{z}/{x}/{y}.png', { minZoom: 10, maxZoom: 19, maxNativeZoom: 13, opacity: 0.8, zIndex: 251, attribution: 'Relief : IGN RGE ALTI (calcul de la carte)' });
+  }
   // Repères remarquables (Vierge du Puy, Mézenc…) avec leur nom toujours affiché
   api('/api/reperes').then((liste) => {
     for (const r of liste) {
@@ -384,6 +389,23 @@ function initCarte() {
   };
   majFondSombre();
   for (const n of surcouchesMemo || []) if (surcouches[n]) surcouches[n].addTo(carte);
+  // Relief ombré (hors ligne) : activé automatiquement avec le fond hors ligne (sinon le relief ne ressort pas assez
+  // sur un fond vectoriel dépouillé), sauf si l'utilisateur l'a lui-même désactivé. Il reste décochable à tout moment ;
+  // son choix explicite est alors mémorisé pour ne pas le réactiver de force au prochain changement de fond.
+  const NOM_RELIEF_AUTO = 'Relief ombré (hors ligne)';
+  let reliefAjouteAuto = false; // vrai seulement si c'est ce code (pas l'utilisateur) qui a ajouté la couche
+  const estFondHorsLigne = (nom) => /^Hors ligne/.test(nom);
+  const reliefDesactiveParUtilisateur = () => { try { return localStorage.getItem('carte_live_relief_auto_off') === '1'; } catch { return false; } };
+  const appliquerReliefAuto = () => {
+    const relief = surcouches[NOM_RELIEF_AUTO];
+    if (!relief) return;
+    if (estFondHorsLigne(choix) && !reliefDesactiveParUtilisateur()) {
+      if (!carte.hasLayer(relief)) { relief.addTo(carte); reliefAjouteAuto = true; }
+    } else if (reliefAjouteAuto && carte.hasLayer(relief)) {
+      relief.remove(); reliefAjouteAuto = false;
+    }
+  };
+  appliquerReliefAuto();
   carte.attributionControl.addAttribution('Meshtastic® est une marque de Meshtastic LLC');
   carte.attributionControl.setPrefix('Carte live par F4GLD · <a href="https://www.helloasso.com/associations/radioclub-du-velay/formulaires/2" target="_blank" rel="noopener" title="Soutenir le projet (don au Radio-club du Velay)">♥ Soutenir le projet</a> · <a href="/guide-reseau-mesh-secours.pdf" target="_blank" rel="noopener" title="Guide : déployer et utiliser un réseau radio mesh de secours (PDF)">📖 Guide de déploiement</a> · <a href="https://github.com/sauveteur71/carte-live-meshtastic" target="_blank" rel="noopener" title="Code source sur GitHub">Code sur GitHub</a> · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   // Choix du fond et des surcouches dans le menu « Couches »
@@ -405,10 +427,21 @@ function initCarte() {
     try { if (typeof mcRedessiner === 'function') mcRedessiner(); } catch { /* MeshCore absent */ }
     menu.querySelectorAll('[data-fond]').forEach((x) => x.classList.toggle('actif', x === b));
     try { localStorage.setItem('carte_live_fond', choix); } catch { /* idem */ }
+    appliquerReliefAuto();
+    const bRelief = surcouches[NOM_RELIEF_AUTO] && menu.querySelector(`[data-surcouche="${NOM_RELIEF_AUTO}"]`);
+    if (bRelief) bRelief.classList.toggle('actif', carte.hasLayer(surcouches[NOM_RELIEF_AUTO]));
   }));
   menu.querySelectorAll('[data-surcouche]').forEach((b) => (b.onclick = () => {
     const c = surcouches[b.dataset.surcouche];
-    if (carte.hasLayer(c)) c.remove(); else c.addTo(carte);
+    const estRelief = b.dataset.surcouche === NOM_RELIEF_AUTO;
+    if (carte.hasLayer(c)) {
+      c.remove();
+      // L'utilisateur décoche lui-même le relief automatique : on respecte ce choix (plus de réactivation forcée)
+      if (estRelief) { reliefAjouteAuto = false; try { localStorage.setItem('carte_live_relief_auto_off', '1'); } catch { /* idem */ } }
+    } else {
+      c.addTo(carte);
+      if (estRelief) { reliefAjouteAuto = false; try { localStorage.removeItem('carte_live_relief_auto_off'); } catch { /* idem */ } }
+    }
     b.classList.toggle('actif', carte.hasLayer(c));
     try { localStorage.setItem('carte_live_surcouches', JSON.stringify(Object.keys(surcouches).filter((n) => carte.hasLayer(surcouches[n])))); } catch { /* idem */ }
   }));
