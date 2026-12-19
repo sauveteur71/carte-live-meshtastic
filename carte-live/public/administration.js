@@ -1127,7 +1127,7 @@ async function rendreFondHorsLigne() {
   try { r = await api('/api/fond-hors-ligne'); } catch (e) { z.innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
   const f = r.fond, c = r.enCours;
   z.innerHTML = `<h3>📴 Fond de carte hors ligne</h3>
-    <p class="note">Une carte OpenStreetMap complète (routes, chemins, noms, rivières, forêts) gardée sur ce serveur : elle s’affiche sans internet, idéal pour une installation autonome (Raspberry Pi) ou en cas de coupure. Fonds « Hors ligne · clair / sombre » dans Couches, et « Relief ombré (hors ligne) », calculé à partir du relief déjà préparé.</p>
+    <p class="note">Une carte OpenStreetMap complète (routes, chemins, noms, rivières, forêts) gardée sur ce serveur : elle s’affiche sans internet, idéal pour une installation autonome (Raspberry Pi) ou en cas de coupure. Fonds « Hors ligne · clair / sombre » dans Couches, avec le relief ombré activé automatiquement, et « Courbes de niveau (hors ligne) » en option : tout est calculé à partir du relief déjà préparé sur ce serveur, sans aucun service tiers.</p>
     ${f ? `<div class="alerte info-lecture">✔ Fond prêt : <b>${esc(f.nom)}</b> · zoom ${f.maxzoom} · ${f.tailleMo} Mo · ${ilYa(f.date)}. Mis à jour chaque mois automatiquement. Rechargez la page pour le voir dans Couches.</div>` : ''}
     ${c.actif ? `<div class="alerte info-lecture"><span class="sablier"></span> Téléchargement : ${esc(c.etape || '…')} <button class="mini" id="fhl-stop">⏹ Arrêter</button></div>` : ''}
     ${c.erreur && !c.actif ? `<div class="alerte attention">Dernier essai : ${esc(c.erreur)}</div>` : ''}

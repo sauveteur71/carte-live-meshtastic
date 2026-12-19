@@ -1607,6 +1607,46 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
     return vide ? null : png(T, T, rgba);
   }
 
+  // ---- Courbes de niveau (hors ligne) : tuile 256 × 256 calculée à partir du même MNT que l'estompage --------
+  // Équidistance 20 m (relief marqué de Haute-Loire), trait plus soutenu tous les 100 m (courbe maîtresse).
+  // Détection simple (sans marching squares complet) : un trait est tracé entre deux pixels voisins dès que
+  // l'altitude franchit un multiple de l'équidistance — assez fin au zoom utile et largement moins coûteux
+  // en calcul qu'un vrai maillage de segments, ce qui compte sur un Raspberry Pi.
+  const EQUID_COURBES = 20;
+  function contourTuile(z, x, y) {
+    if (etat.mnt !== 'pret' || !Z) return null;
+    const n = 2 ** z, T = 256;
+    const lonDeX = (px) => (px / (n * T)) * 360 - 180;
+    const latDeY = (py) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * py) / (n * T)))) * 180) / Math.PI;
+    const nord = latDeY(y * T), sud = latDeY((y + 1) * T), ouest = lonDeX(x * T), est = lonDeX((x + 1) * T);
+    const e = { sud: emprise.sud, ouest: emprise.ouest, nord: emprise.sud + (nLat - 1) * pasLat, est: emprise.ouest + (nLon - 1) * pasLon };
+    if (sud > e.nord || nord < e.sud || ouest > e.est || est < e.ouest) return null;
+    // Grille de T+1 × T+1 altitudes (une ligne/colonne de plus que la tuile, pour comparer chaque pixel à son voisin)
+    const h = new Float32Array((T + 1) * (T + 1));
+    for (let j = 0; j <= T; j++) {
+      const lat = latDeY(y * T + j);
+      for (let i = 0; i <= T; i++) h[j * (T + 1) + i] = alt(lat, lonDeX(x * T + i));
+    }
+    const rgba = Buffer.alloc(T * T * 4);
+    let vide = true;
+    for (let j = 0; j < T; j++) {
+      for (let i = 0; i < T; i++) {
+        const hc = h[j * (T + 1) + i];
+        if (Number.isNaN(hc)) continue;
+        const hd = h[(j + 1) * (T + 1) + i], hr = h[j * (T + 1) + i + 1];
+        const franchit = (hv) => !Number.isNaN(hv) && Math.floor(hc / EQUID_COURBES) !== Math.floor(hv / EQUID_COURBES);
+        if (!franchit(hd) && !franchit(hr)) continue;
+        const niveau = Math.round(hc / EQUID_COURBES) * EQUID_COURBES;
+        const maitresse = Math.round(niveau / EQUID_COURBES) % 5 === 0; // tous les 100 m
+        const k = (j * T + i) * 4;
+        rgba[k] = 120; rgba[k + 1] = 74; rgba[k + 2] = 34; // brun topographique
+        rgba[k + 3] = maitresse ? 220 : 130;
+        vide = false;
+      }
+    }
+    return vide ? null : png(T, T, rgba);
+  }
+
   // ---- Relief en 3D : tuile d'altitudes au format « Terrarium » (MapLibre), calculée à partir du MNT ----------
   // altitude = R × 256 + V + B / 256 − 32768. Hors du modèle, l'altitude du bord est prolongée (pas de falaise).
   function terrainTuile(z, x, y) {
@@ -1635,6 +1675,7 @@ function creerRelief(config, journal, fournisseurs, options = {}) {
   return {
     code: codeDep,
     ombrageTuile,
+    contourTuile,
     terrainTuile,
     arreter: () => { arrete = true; for (const m of minuteries) { clearTimeout(m); clearInterval(m); } try { acces.arreter(); } catch { /* déjà */ } },
     accesEtat: () => acces.etat(),

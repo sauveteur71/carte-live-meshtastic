@@ -345,6 +345,8 @@ app.get('/api/config', (req, res) => {
     zoom: config.carte.zoom,
     tuiles: config.carte.tuiles,
     fondHorsLigne: typeof fondsHorsLigne !== 'undefined' ? (fondsHorsLigne.etat().fond || null) : null,
+    // Relief (MNT IGN) prêt : conditionne l'affichage de la couche « Courbes de niveau (hors ligne) » côté carte
+    reliefPret: typeof relief !== 'undefined' && relief.pret ? relief.pret() : false,
     retentionJours: config.retentionJours,
     seuils: config.seuils,
     admin: estAdmin(req),
@@ -2954,6 +2956,21 @@ app.get('/api/relief/ombrage/:z/:x/:y.png', (req, res) => {
     if (!relief.pret()) return res.status(204).end(); // relief pas encore chargé : ne pas mémoriser de tuile vide
     cacheOmbrage.set(cle, t);
     if (cacheOmbrage.size > 800) cacheOmbrage.delete(cacheOmbrage.keys().next().value);
+  }
+  if (!t) return res.status(204).end();
+  res.set('Content-Type', 'image/png').set('Cache-Control', 'public, max-age=86400').send(t);
+});
+const cacheCourbes = new Map();
+app.get('/api/relief/courbes/:z/:x/:y.png', (req, res) => {
+  const [z, x, y] = ['z', 'x', 'y'].map((k) => Number(req.params[k]));
+  if (![z, x, y].every(Number.isInteger) || z < 6 || z > 14) return res.status(204).end();
+  const cle = `${z}/${x}/${y}`;
+  let t = cacheCourbes.get(cle);
+  if (t === undefined) {
+    try { t = relief.contourTuile(z, x, y); } catch { t = null; }
+    if (!relief.pret()) return res.status(204).end(); // relief pas encore chargé : ne pas mémoriser de tuile vide
+    cacheCourbes.set(cle, t);
+    if (cacheCourbes.size > 800) cacheCourbes.delete(cacheCourbes.keys().next().value);
   }
   if (!t) return res.status(204).end();
   res.set('Content-Type', 'image/png').set('Cache-Control', 'public, max-age=86400').send(t);
