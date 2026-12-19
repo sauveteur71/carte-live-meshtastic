@@ -243,7 +243,17 @@ function creerCapteursMc({ db, config, adminMc, companion, journal }) {
     return '\ufeff' + lignes.join('\r\n') + '\r\n';
   }
 
-  return { noter, lire, regler, reinitialiser, alertes, csv, arreter: () => { clearInterval(minut); clearInterval(purge); }, INTERVALLES };
+  // Oubli complet d'un nœud (suppression volontaire, pas une simple absence temporaire) : retire son réglage de
+  // relevé automatique et son historique, pour qu'il n'alerte plus jamais « relevés automatiques suspendus ».
+  // Sans cet appel, un nœud supprimé restait indéfiniment dans `reglages` (marqué `absent`) et alertait sans fin.
+  function oublier(cle) {
+    const existait = cle in reglages;
+    if (existait) { delete reglages[cle]; sauver(); }
+    try { q.effacerTout.run(cle); } catch { /* ignoré */ }
+    return existait;
+  }
+
+  return { noter, lire, regler, reinitialiser, alertes, csv, oublier, arreter: () => { clearInterval(minut); clearInterval(purge); }, INTERVALLES };
 }
 
 module.exports = { creerCapteursMc };

@@ -3379,6 +3379,7 @@ app.delete('/api/mc/noeuds/:cle', async (req, res) => {
   try { cle = cleMc(req.params.cle); } catch (e) { return res.status(400).json({ erreur: e.message }); }
   const n = reseauMc.q.noeud.get(cle);
   const ok = reseauMc.supprimerNoeud(cle);
+  try { if (typeof capteursMc !== 'undefined') capteursMc.oublier(cle); } catch (e) { journal('relevé des capteurs (oubli) :', e.message); }
   let contact = 'absent';
   try { if (companion.etat().pret) { await companion.supprimerContact(cle); contact = 'retiré'; } else contact = 'companion non relié'; } catch (e) { contact = e.message; }
   for (const c of ecoutes.companions()) { try { if (c.etat().pret) await c.supprimerContact(cle); } catch { /* ignoré */ } }
