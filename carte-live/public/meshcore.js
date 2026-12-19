@@ -1221,7 +1221,13 @@ function mcMajAlertes() {
   if (!z) return;
   if (!z.dataset.branche) {
     z.dataset.branche = '1';
-    z.onclick = (e) => { const el = e.target.closest('[data-mc-alerte]'); if (el && el.dataset.mcAlerte) mcOuvrirFiche(el.dataset.mcAlerte); };
+    z.onclick = (e) => {
+      const bm = e.target.closest('[data-acquit-menu]');
+      if (bm) { e.stopPropagation(); ouvrirMenuAcquit(bm); return; }
+      const mm = e.target.closest('[data-masque-menu]');
+      if (mm) { e.stopPropagation(); ouvrirMenuMasque(mm); return; }
+      const el = e.target.closest('[data-mc-alerte]'); if (el && el.dataset.mcAlerte) mcOuvrirFiche(el.dataset.mcAlerte);
+    };
   }
   document.querySelectorAll('.mc-seul-bloc').forEach((b) => (b.hidden = !mcAffiche()));
   { const pli = z.closest('details'); if (pli) pli.hidden = typeof deuxReseaux === 'function' && deuxReseaux(); }
@@ -1230,7 +1236,7 @@ function mcMajAlertes() {
   // Un capteur dont on a soi-même réglé le relevé ou le seuil est un nœud qu'on suit, où qu'il soit ; il n'y en a
   // que quelques-uns (ceux de meshcore-capteurs.json), aucun risque de déluge sur une carte qui voit des milliers
   // de nœuds lointains. Les autres alertes (muet, batterie, canal…) restent filtrées sur la zone affichée.
-  const a = ((mc.etat && mc.etat.alertes) || []).filter((x) => { if (x.type === 'releve' || x.type === 'capteur') return true; const n = x.noeud && mc.noeuds.get(x.noeud); return !n || mcDansZone(n); });
+  const a = ((mc.etat && mc.etat.alertes) || []).filter((x) => { if (typeof masqueePersonnellement === 'function' && masqueePersonnellement(x.cle, x.depuis)) return false; if (x.type === 'releve' || x.type === 'capteur') return true; const n = x.noeud && mc.noeuds.get(x.noeud); return !n || mcDansZone(n); });
   const p = $('#nb-alertes-mc');
   p.textContent = a.length;
   p.className = 'pastille' + (a.some((x) => x.niveau === 'critique') ? ' critique' : a.length ? ' attention' : '');
@@ -1246,7 +1252,14 @@ function mcMajAlertes() {
     }
     if (change) localStorage.setItem('carte_live_capteurs_notifies', JSON.stringify(vues));
   } catch { /* stockage indisponible */ }
-  z.innerHTML = a.length ? a.map((x) => `<div class="alerte ${x.niveau}" data-mc-alerte="${x.noeud || ''}">${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small></div>`).join('') : '<div class="vide">Aucune alerte MeshCore.</div>';
+  // Boutons ✓ Pour tous / 🙈 Pour moi : repris à l'identique de rendreReseau() (public/app.js), qui les affiche
+  // seulement quand les deux réseaux sont vus en même temps (deuxReseaux()) — une carte MeshCore seul (pas de
+  // module Meshtastic relié) passe toujours par ce panneau-ci, qui n'avait jamais reçu ces deux boutons : un
+  // compte gestion/admin n'avait donc aucun moyen d'acquitter ou de masquer une alerte MeshCore sur ce genre
+  // d'installation, quel que soit son rôle.
+  const boutonsAlerte = (x) => `<span class="alerte-acquit">${etat.gestion && x.cle ? `<button type="button" class="mini acquit-tous" data-acquit-menu="${esc(x.cle)}|${x.depuis || ''}" title="${tr('Masquer cette alerte pour TOUT LE MONDE (tous les comptes), le temps choisi ou « toujours »')}">✓ ${tr('Pour tous')}</button>` : ''}${etat.membre && x.cle ? `<button type="button" class="mini masque-moi" data-masque-menu="${esc(x.cle)}|${x.depuis || ''}" title="${tr('Masquer cette alerte pour vous SEUL(E) ; les autres comptes continuent de la voir')}">🙈 ${tr('Pour moi')}</button>` : ''}</span>`;
+  z.innerHTML = a.length ? a.map((x) => `<div class="alerte ${x.niveau}" data-mc-alerte="${x.noeud || ''}">${esc(x.message)}<small>${x.niveau === 'critique' ? 'Critique' : 'Attention'} · depuis ${ilYa(x.depuis).replace('il y a ', '')}</small>${boutonsAlerte(x)}</div>`).join('') : '<div class="vide">Aucune alerte MeshCore.</div>';
+  try { if (typeof rendreMasquesRecap === 'function') rendreMasquesRecap(); } catch { /* panneau « Voir / Réafficher » pas encore chargé */ }
   // Répéteurs et room servers de la zone
   const vueCarte = !etat.zone && typeof carte !== 'undefined' && carte ? carte.getBounds() : null;
   const titreInfra = $('#titre-infra-mc'); if (titreInfra) titreInfra.textContent = vueCarte ? 'Répéteurs (vue)' : 'Répéteurs';
