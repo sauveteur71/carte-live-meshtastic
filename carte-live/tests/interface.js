@@ -1178,7 +1178,7 @@ async function essaiSecours(navig, cookie) {
   // Page : connexion, onglets, carte, sans erreur JavaScript (ordinateur puis téléphone)
   const ctx = await navig.newContext({ viewport: { width: 1366, height: 800 }, locale: 'fr-FR' });
   const { page, erreurs } = await ouvrir(ctx, '/secours/festival-essai');
-  await page.fill('#c-id', 'chef.essai'); await page.fill('#c-mdp', 'motdepasse-essai'); await page.click('#connexion button');
+  await page.fill('#c-id', 'chef.essai'); await page.fill('#c-mdp', 'motdepasse-essai'); await page.click('#connexion button.principal');
   await page.waitForSelector('#onglets', { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(800);
   const p = await page.evaluate(() => ({ onglets: document.querySelectorAll('#onglets button').length, fiches: document.querySelectorAll('#i-liste .fiche').length, carte: !!document.querySelector('#carte .leaflet-pane'),
@@ -1508,6 +1508,8 @@ async function essaiUsbAuto(navig, cookie) {
   const contexte = await navig.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fr-FR' });
   await contexte.addCookies([cookie]);
   await contexte.addInitScript(() => { try { localStorage.setItem('carte_live_visite', 'true'); localStorage.setItem('carte_live_langue', 'fr'); } catch { /* */ } });
+  // Réglage « Relier tout seul les modules USB de ce PC » : décoché par défaut depuis b61a7c5, on l'active pour cet essai
+  await contexte.addInitScript(() => { try { localStorage.setItem('carte_live_usb_auto', 'true'); } catch { /* */ } });
   await contexte.addInitScript(simulerUsb);
   const { page, erreurs } = await ouvrir(contexte, '/');
   const attendre = async (f, ms = 15000) => { const fin = Date.now() + ms; while (Date.now() < fin) { if (await page.evaluate(f)) return true; await page.waitForTimeout(300); } return false; };
