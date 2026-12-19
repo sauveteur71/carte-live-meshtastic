@@ -405,7 +405,14 @@ test('organisations et sélecteur : nœuds choisis dans la liste de la carte, ra
   assert.strictEqual(F.lignesAttentes().length, 0);
   // Nœud partagé : le coordinateur commun (nœud de la mairie) rejoint aussi le festival, attendu par son nom court
   const P = secours.espace('pcs-commune'), maire = P.comptes.lister()[0];
+  // Sécurité I2 : un responsable met le nom en attente, mais ne se voit pas attribuer le nœud d'un autre espace
   secours.noeudsEspace('festival-2027', { attendre: { nom: 'MAIR' } }, 'chef');
+  secours.resoudreAttentes();
+  assert.ok(!F.possedeNoeud(N2) && P.possedeNoeud(N2) && F.lignesAttentes().length === 1, 'un nœud d’un autre espace reste en attente');
+  assert.throws(() => secours.noeudsEspace('festival-2027', { attribuer: { noeuds: [idNoeud(N2)] } }, 'chef'), /un autre espace/);
+  // Seul l'administrateur de la carte le partage ; l'attente est alors levée
+  secours.modifier('festival-2027', { attribuer: { noeuds: [idNoeud(N2)] } }, 'admin');
+  secours.resoudreAttentes();
   assert.ok(F.possedeNoeud(N2) && P.possedeNoeud(N2) && F.lignesAttentes().length === 0);
   assert.deepStrictEqual(secours.selecteur().noeuds.find((n) => n.num === N2).espaces.sort(), ['festival-2027', 'pcs-commune']);
   assert.strictEqual(secours.selecteurEspace('pcs-commune').noeuds.find((n) => n.num === N2).partage, true);
