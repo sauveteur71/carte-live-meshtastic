@@ -55,18 +55,23 @@ services:
     mem_limit: 64m
 
   # Client officiel Meshtastic (https://github.com/meshtastic/web) : gérer un module en USB, Bluetooth ou HTTP
+  # Inutile sur une carte MeshCore seul (MESHTASTIC=non dans .env) : ne démarre pas avec un simple
+  # « docker compose up -d ». Lancement : docker compose --profile meshtastic up -d
   client-meshtastic:
     image: ghcr.io/meshtastic/web:latest
     container_name: client-meshtastic
+    profiles: ["meshtastic"]
     restart: unless-stopped
     ports:
       - "${CLIENT_PORT:-8096}:8080"
     mem_limit: 64m
 
   # Flasheur officiel Meshtastic (https://github.com/meshtastic/web-flasher), construit par ce dépôt
+  # Même règle que client-meshtastic ci-dessus : docker compose --profile meshtastic up -d
   flasher-meshtastic:
     image: ghcr.io/sauveteur71/meshtastic-flasher:latest
     container_name: flasher-meshtastic
+    profiles: ["meshtastic"]
     restart: unless-stopped
     ports:
       - "${FLASHER_PORT:-8097}:8080"

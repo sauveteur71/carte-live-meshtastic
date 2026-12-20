@@ -1956,7 +1956,7 @@ function canauxMtConnus() {
 function barreCanauxHtml(reseau, filtre) {
   const el = [];
   // Un réseau désactivé (CARTE_RESEAUX) ou masqué par le choix Meshtastic / MeshCore n'a pas de pastilles
-  const avecMt = etat.config.reseaux !== 'meshcore' && etat.vueReseau !== 'meshcore';
+  const avecMt = etat.config.meshtastic !== false && etat.config.reseaux !== 'meshcore' && etat.vueReseau !== 'meshcore';
   const avecMc = !!etat.config.meshcore && etat.config.reseaux !== 'meshtastic' && etat.vueReseau !== 'meshtastic';
   const mt = avecMt ? canauxMtConnus() : [], mcl = avecMc && typeof canauxMcConnus === 'function' ? canauxMcConnus() : [];
   mt.forEach((c, i) => el.push({ k: 'c:' + c.toLowerCase(), r: 'mt', v: 'c:' + c, nom: c, ic: '📢', o: i, coul: couleurCanal(c) }));
