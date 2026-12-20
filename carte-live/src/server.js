@@ -99,6 +99,14 @@ const reseauMc = creerReseauMc(stockage.db, config, canauxMc, (...a) => journal(
 // Index plein texte des messages (créé et rempli au premier démarrage, tenu à jour par des déclencheurs SQLite)
 const rechercheMessages = require('./recherche-messages').creerRechercheMessages(stockage.db, journal);
 if (config.meshcore.actif) journal(`MeshCore : canaux ${canauxMc.map((c) => c.nom).join(', ') || 'aucun'}, sujets ${config.meshcore.racine}/#`);
+if (!config.meshtastic.actif) journal(`Meshtastic désactivé (MESHTASTIC=non) : sujets ${config.mqtt.racine}/# non écoutés, routes API Meshtastic coupées`);
+// Le cas « les deux réseaux coupés » est corrigé plus tôt, dans config.js (les deux sont alors réactivés
+// d'office avec un message au journal) : il ne peut donc jamais se présenter ici.
+// Garde des routes API qui ne lisent/écrivent QUE des données Meshtastic (symétrique à exigerMc, plus bas pour
+// MeshCore) : une carte MeshCore seul (MESHTASTIC=non) ne doit plus les servir, même si la base garde encore
+// d'anciennes données Meshtastic d'avant la désactivation. Déclaration hissée (function, pas const) : utilisée
+// par des routes définies plus haut dans ce fichier que la section MeshCore où vit sa jumelle exigerMc.
+function exigerMt(res) { if (config.meshtastic.actif) return true; res.status(404).json({ erreur: 'Meshtastic désactivé (MESHTASTIC=non)' }); return false; }
 
 // ---- Comptes et sessions ------------------------------------------------------
 const comptes = creerComptes(stockage.db, config);
@@ -365,7 +373,10 @@ app.get('/api/config', (req, res) => {
     rejoindre: adhesion.actif(),
     flux: flux.actif(),
     meshcore: config.meshcore.actif && config.carte.reseaux !== 'meshtastic',
-    reseaux: config.meshcore.actif ? config.carte.reseaux : 'meshtastic',
+    meshtastic: config.meshtastic.actif && config.carte.reseaux !== 'meshcore',
+    // Un réseau désactivé (MESHTASTIC=non / MESHCORE=non) l'emporte toujours sur CARTE_RESEAUX, qui ne sert
+    // qu'à masquer un réseau par ailleurs actif (voir commentaire de config.carte.reseaux dans config.js)
+    reseaux: !config.meshtastic.actif ? 'meshcore' : !config.meshcore.actif ? 'meshtastic' : config.carte.reseaux,
     mcRadioAttendue: config.meshcore.radioAttendue,
     fond: config.carte.fond,
     couchesMasquees: config.carte.couchesMasquees,
@@ -390,6 +401,11 @@ app.get('/api/noeuds', (req, res) => {
   const maintenant = Date.now();
   const depuis = Number(req.query.depuis) || 0;
   res.set('Cache-Control', 'private, no-cache').set('Vary', 'Cookie, Accept-Encoding').set('X-Heure', String(maintenant));
+  // correction (audit MESHTASTIC=non) : cette route est appelée sans filet (pas de try/catch) tout au long du
+  // chargement de la carte (voir app.js, chargerNoeuds) — y répondre en erreur casserait l'affichage d'une carte
+  // MeshCore seul. On renvoie donc une liste vide (200), jamais une erreur, quand Meshtastic est désactivé :
+  // aucune donnée Meshtastic n'est alors ni lue ni renvoyée.
+  if (!config.meshtastic.actif) return depuis > 0 ? res.set('Cache-Control', 'no-store').json({ heure: maintenant, noeuds: [], supprimes: [] }) : res.type('json').send('[]');
   if (depuis > 0 && maintenant - depuis < 600000) return res.set('Cache-Control', 'no-store').json({ heure: maintenant, ...reseau.noeudsDepuis(Math.min(depuis, maintenant) - 5000, admin) });
   const k = admin ? 'membre' : 'public';
   let c = cacheNoeuds[k];
@@ -406,6 +422,7 @@ app.get('/api/noeuds', (req, res) => {
 });
 
 app.get('/api/noeuds/:num', (req, res) => {
+  if (!exigerMt(res)) return;
   const num = Number(req.params.num) >>> 0;
   const d = reseau.detailNoeud(num, estMembre(req));
   if (!d) return res.status(404).json({ erreur: 'Nœud inconnu' });
@@ -547,6 +564,7 @@ app.get('/api/alertes/masquages-personnels', (req, res) => {
 let couvMesuree = null;
 const mesures = () => couvMesuree || (couvMesuree = creerCouvertureMesuree(stockage));
 app.get('/api/couverture-mesuree', (req, res) => {
+  if (!exigerMt(res)) return;
   const jours = Math.min(Math.max(Number(req.query.jours) || 7, 1), config.retentionJours);
   const noeud = req.query.noeud ? Number(req.query.noeud) >>> 0 : null;
   res.json(mesures().calculer({ jours, noeud }));
@@ -571,9 +589,10 @@ function obtenirAsymetrie() {
   });
   return asymetrie;
 }
-app.get('/api/liaisons/asymetrie', (req, res) => res.json(obtenirAsymetrie().calculer()));
+app.get('/api/liaisons/asymetrie', (req, res) => { if (!exigerMt(res)) return; res.json(obtenirAsymetrie().calculer()); });
 
 app.get('/api/analyse', (req, res) => {
+  if (!exigerMt(res)) return;
   const heures = Math.min(Math.max(Number(req.query.heures) || 24, 1), config.retentionJours * 24);
   res.json(analyse.analyse(heures, bboxZone(req.query.zone)));
 });
@@ -1736,17 +1755,20 @@ let controleTrafic = null;
 const obtenirControle = () => controleTrafic || (controleTrafic = require('./trafic').creerControleTrafic({ stockage, config, administration }));
 app.get('/api/trafic/controle', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  if (!exigerMt(res)) return;
   res.set('Cache-Control', 'no-store').json(obtenirControle().analyser(Math.min(Math.max(Number(req.query.heures) || 24, 1), 168)));
 });
 // Traffic Mix (répartition par famille) et Flood Stats horaire : mêmes réglages d'accès que /api/trafic/controle
 // ci-dessus (réservé gestion), même panneau front « Contrôle du trafic ».
 app.get('/api/trafic/mix', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  if (!exigerMt(res)) return;
   const radioSeul = ['1', 'true'].includes(String(req.query.radio || '').toLowerCase());
   res.set('Cache-Control', 'no-store').json(obtenirControle().melange(Math.min(Math.max(Number(req.query.heures) || 24, 1), 168), radioSeul));
 });
 app.get('/api/trafic/flood-horaire', (req, res) => {
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  if (!exigerMt(res)) return;
   res.set('Cache-Control', 'no-store').json(obtenirControle().floodHoraire(Math.min(Math.max(Number(req.query.heures) || 48, 1), 168)));
 });
 // ---- Score de contribution par nœud (spec « 8 fonctionnalités meshrank.net », point 1) : combien de paquets
@@ -1756,10 +1778,12 @@ app.get('/api/trafic/flood-horaire', (req, res) => {
 const contribution = require('./contribution').creerContribution({ stockage, config, journal });
 app.get('/api/contribution', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  if (!exigerMt(res)) return;
   res.set('Cache-Control', 'no-store').json(contribution.classement(req.query.jours, Math.min(Math.max(Number(req.query.limite) || 30, 1), 100)));
 });
 app.get('/api/contribution/:num', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  if (!exigerMt(res)) return;
   const r = contribution.pourNoeud(Number(req.params.num) >>> 0, req.query.jours);
   res.set('Cache-Control', 'no-store').json(r || { jours: Math.min(Math.max(Number(req.query.jours) || 7, 1), 30), paquetsRelayesParJour: 0, pairsDistinctsApprox: 0 });
 });
@@ -1767,6 +1791,7 @@ app.get('/api/contribution/:num', (req, res) => {
 app.post('/api/trafic/corriger', (req, res) => {
   const u = utilisateur(req);
   if (!estGestion(req)) return res.status(401).json({ erreur: 'Connexion admin requise' });
+  if (!exigerMt(res)) return;
   const b = req.body || {};
   const nums = [...new Set((b.nums || []).map((x) => Number(x) >>> 0))].filter(Boolean).slice(0, 30);
   if (!nums.length) return res.status(400).json({ erreur: 'Aucun nœud choisi' });
@@ -1794,6 +1819,7 @@ app.post('/api/trafic/corriger', (req, res) => {
 let nouveaux = null;
 const obtenirNouveaux = () => (nouveaux = nouveaux || creerNouveaux(stockage, config, reseau));
 app.get('/api/noeuds-nouveaux', (req, res) => {
+  if (!exigerMt(res)) return;
   obtenirNouveaux();
   const r = nouveaux.lister(Number(req.query.jours) || 7);
   // Résultat partagé (gardé 4 min) : la vue publique en est une copie, positions des particuliers arrondies
@@ -2092,11 +2118,13 @@ function preparerTrame(p, membre) {
 const demoVoitCetteTrame = (req, p) => !req.demoLecture || (p.vers === BROADCAST && canauxPublicsMt().includes(p.canal));
 app.get('/api/messages/:rowid/parcours', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  if (!exigerMt(res)) return;
   const p = stockage.db.prepare(`SELECT p.rowid, p.*, ${COLONNES_RECEPTIONS} FROM paquets p WHERE p.rowid = ?`).get(Number(req.params.rowid) || 0);
   if (!p || !demoVoitCetteTrame(req, p)) return res.status(404).json({ erreur: 'Message introuvable' });
   res.json(preparerTrame(p, true));
 });
 app.get('/api/noeuds/:num/trames', (req, res) => {
+  if (!exigerMt(res)) return;
   const n = Number(req.params.num) >>> 0;
   // correction : Object.hasOwn — « ?filtre=constructor » prenait une propriété héritée d'Object et plantait la requête SQL
   const filtre = Object.hasOwn(FILTRES_TRAMES, String(req.query.filtre)) ? String(req.query.filtre) : 'emis';
@@ -2114,11 +2142,13 @@ app.get('/api/noeuds/:num/trames', (req, res) => {
   res.json({ total, page, pages: Math.max(1, Math.ceil(total / taille)), filtre, parPort, trames: visibles.map((p) => preparerTrame(p, membre)) });
 });
 app.get('/api/trames/:rowid', (req, res) => {
+  if (!exigerMt(res)) return;
   const p = stockage.db.prepare(`SELECT p.*, ${COLONNES_RECEPTIONS} FROM paquets p WHERE p.rowid = ?`).get(Number(req.params.rowid));
   if (!p || !demoVoitCetteTrame(req, p)) return res.status(404).json({ erreur: 'Trame inconnue (plus de ' + config.retentionJours + ' jours ?)' });
   res.json(preparerTrame(p, estMembre(req)));
 });
 app.get('/api/signal', (req, res) => {
+  if (!exigerMt(res)) return;
   const de = Number(req.query.de) >>> 0, gw = Number(req.query.passerelle) >>> 0;
   const depuis = Date.now() - Math.min(Number(req.query.jours) || config.retentionJours, config.retentionJours) * 86400000;
   const points = stockage.db.prepare(`SELECT r.heure, r.snr, r.rssi, r.sauts, p.port, p.rowid FROM receptions r JOIN paquets p ON p.rowid = r.paquet
@@ -2128,6 +2158,7 @@ app.get('/api/signal', (req, res) => {
 // Passerelles qui ont entendu un nœud (pour le menu « Comparer les signaux »)
 // Statistiques d'un nœud : activité heure par heure (7 jours), types de paquets, SNR reçus en direct, sauts, récepteurs
 app.get('/api/noeuds/:num/statistiques', (req, res) => {
+  if (!exigerMt(res)) return;
   const n = Number(req.params.num) >>> 0;
   const jours = Math.min(Math.max(Number(req.query.jours) || 7, 1), config.retentionJours || 7);
   const d = Date.now() - jours * 86400000;
@@ -2149,6 +2180,7 @@ app.get('/api/noeuds/:num/statistiques', (req, res) => {
   res.set('Cache-Control', 'no-store').json({ jours, total, chaleur, libJours, types, sauts, snr, recepteurs });
 });
 app.get('/api/noeuds/:num/entendu-par', (req, res) => {
+  if (!exigerMt(res)) return;
   const n = Number(req.params.num) >>> 0;
   const depuis = Date.now() - config.retentionJours * 86400000;
   res.json(stockage.db.prepare(`SELECT r.passerelle, COUNT(*) AS nb, MAX(r.heure) AS dernier, ROUND(AVG(r.snr), 2) AS snr, ROUND(AVG(r.rssi), 1) AS rssi, MIN(r.sauts) AS sautsMin,
@@ -2163,6 +2195,7 @@ app.get('/api/noeuds/:num/entendu-par', (req, res) => {
 // un relais qui gêne un seul des deux). Mêmes droits que la fiche d'un nœud : ouvert à tous, précision de
 // position réduite pour le public (gérée par reseau.vueNoeud).
 app.get('/api/noeuds/:a/comparer/:b', (req, res) => {
+  if (!exigerMt(res)) return;
   const numA = Number(req.params.a) >>> 0, numB = Number(req.params.b) >>> 0;
   if (!numA || !numB) return res.status(400).json({ erreur: 'Nœud inconnu' });
   if (numA === numB) return res.status(400).json({ erreur: 'Choisissez deux nœuds différents' });
@@ -2222,6 +2255,7 @@ app.post('/api/noeuds/:num/responsable', (req, res) => {
 // Une liaison a → b signifie « b a entendu a ». Entendre un nœud ne prouve pas qu'il nous entend : le retour n'est
 // prouvé que par son voisinage (il nous liste), une traceroute qui revient, ou une liaison mesurée dans l'autre sens.
 app.get('/api/noeuds/:num/joindre', (req, res) => {
+  if (!exigerMt(res)) return;
   const n = Number(req.params.num) >>> 0;
   const depuis = Date.now() - 7 * 86400000;
   const db = stockage.db;
@@ -2260,6 +2294,7 @@ app.get('/api/noeuds/:num/joindre', (req, res) => {
 });
 
 app.get('/api/traceroutes', (req, res) => {
+  if (!exigerMt(res)) return;
   res.json(stockage.q.trRecents.all(Math.min(Number(req.query.limite) || 50, 500)));
 });
 
@@ -2288,6 +2323,7 @@ app.post('/api/traceroutes/reglages', (req, res) => {
 });
 // Synthèse : pour chaque nœud tracé depuis 7 jours, dernier chemin mesuré, taux de réponse, changement de route
 app.get('/api/traceroutes/synthese', (req, res) => {
+  if (!exigerMt(res)) return;
   const depuis = Date.now() - 7 * 86400000;
   const lignes = stockage.db.prepare('SELECT * FROM traceroutes WHERE heure >= ? ORDER BY heure DESC').all(depuis);
   const noeuds = new Map(stockage.q.noeuds.all().map((n) => [n.num, n]));
@@ -2328,12 +2364,16 @@ app.post('/api/traceroute/:num', (req, res) => {
 });
 
 app.get('/api/liens', (req, res) => {
+  // correction (audit MESHTASTIC=non) : comme /api/noeuds ci-dessus, appelée sans filet au chargement de la
+  // carte (app.js, chargerLiens) — liste vide (200), jamais une erreur, Meshtastic désactivé.
+  if (!config.meshtastic.actif) return res.json([]);
   const heures = Math.min(Math.max(Number(req.query.heures) || 24, 0.25), config.retentionJours * 24);
   res.json(reseau.liens(heures * 3600000));
 });
 
 // Topologie du réseau Meshtastic (vue en graphe et simulation de propagation) : nœuds et liaisons fusionnées par paire
 app.get('/api/topologie', (req, res) => {
+  if (!exigerMt(res)) return;
   const heures = Math.min(Math.max(Number(req.query.heures) || 72, 1), config.retentionJours * 24);
   const depuis = Date.now() - heures * 3600000;
   const sources = String(req.query.sources || 'rf,voisinage,traceroute').split(',').filter((x) => ['rf', 'voisinage', 'traceroute'].includes(x));
@@ -2439,6 +2479,9 @@ app.get('/api/mc/topologie', (req, res) => {
 });
 
 app.get('/api/paquets', (req, res) => {
+  // correction (audit MESHTASTIC=non) : comme /api/noeuds et /api/liens, appelée sans filet au chargement de la
+  // carte (app.js, chargerFlux, dans un Promise.all sans .catch) — liste vide (200), jamais une erreur.
+  if (!config.meshtastic.actif) return res.json([]);
   const admin = estMembre(req);
   const n = Math.min(Number(req.query.limite) || 200, 1000);
   // correction (sécurité, revue Fable n°2 — B3) : même fuite que /api/trames/:rowid, pour le flux global
@@ -2468,7 +2511,9 @@ app.get('/api/etat', (req, res) => {
 // affichées en dehors de la carte elle-même (ex. une page vitrine séparée) : accès cross-origin autorisé exprès,
 // comme /api/federation plus bas. À la différence de /api/etat, aucune alerte ni état interne n'est renvoyé ici.
 app.get('/api/public/statistiques', (req, res) => {
-  const s = reseau.statistiques();
+  // correction (audit MESHTASTIC=non) : page vitrine externe (CORS), forme de réponse attendue stable — zéros
+  // plutôt qu'une erreur HTTP qu'un intégrateur tiers ne gérerait pas forcément.
+  const s = config.meshtastic.actif ? reseau.statistiques() : { noeuds: 0, actifs: 0, passerelles: 0, passerellesEnLigne: 0, liens: 0 };
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.set('Cache-Control', 'public, max-age=60').json({
     noeuds: s.noeuds, actifs: s.actifs, passerelles: s.passerelles, passerellesEnLigne: s.passerellesEnLigne, liens: s.liens,
@@ -2479,6 +2524,7 @@ app.get('/api/public/statistiques', (req, res) => {
 const canauxPublicsMt = () => config.canaux.filter((c) => !c.cle || c.cle === 'AQ==' || c.cle === '1PG7OiApB1nwvP+rz05pAQ==').map((c) => c.nom);
 app.get('/api/messages', (req, res) => {
   if (!estMembre(req)) return res.status(401).json({ erreur: 'Connexion requise' });
+  if (!exigerMt(res)) return;
   // Démonstration : canaux publics (clé par défaut) seulement, jamais les messages directs
   const publics = new Set(canauxPublicsMt());
   const garder = (m) => !req.demoLecture || (m.vers === 0xffffffff && publics.has(m.canal));
@@ -2877,7 +2923,10 @@ app.get('/api/noeuds-par-departement', (req, res) => {
   if (!cacheDepNoeuds || Date.now() - cacheDepNoeuds.heure > 30000) {
     if (depDeNoeud.size > 100000) depDeNoeud.clear(); // nœuds supprimés depuis longtemps : on repart de zéro
     const parNoeud = {}, sansPosition = [], horsDepartements = [], nb = {};
-    for (const n of stockage.q.noeuds.all()) {
+    // correction (audit MESHTASTIC=non) : la boucle MeshCore ci-dessous était déjà gardée par config.meshcore.actif,
+    // mais celle-ci (Meshtastic) ne l'était pas — un visiteur voyait encore la répartition par département des
+    // nœuds Meshtastic alors même que la carte ne les écoute plus. Garde symétrique à celle de MeshCore.
+    if (config.meshtastic.actif) for (const n of stockage.q.noeuds.all()) {
       const num = n.num >>> 0;
       if (n.lat == null || n.lon == null) { sansPosition.push(num); continue; }
       let c = depDeNoeud.get(num);
@@ -3750,7 +3799,7 @@ serveur.on('upgrade', (req, socket, tete) => {
   const chemin = (req.url || '').split('?')[0];
   const refus = (raison) => { socket.write(`HTTP/1.1 403 Forbidden\r\nX-Refus: ${encodeURIComponent(raison || 'refusé')}\r\n\r\n`); socket.destroy(); };
   if (chemin === '/ws') wss.handleUpgrade(req, socket, tete, (ws) => wss.emit('connection', ws, req));
-  else if (chemin === '/ws/module' || (chemin === '/ws/meshcore' && config.meshcore.actif)) {
+  else if ((chemin === '/ws/module' && config.meshtastic.actif) || (chemin === '/ws/meshcore' && config.meshcore.actif)) {
     const r = refusPasserelle(req);
     if (r) return refus(r);
     wssModule.handleUpgrade(req, socket, tete, (ws) => (chemin === '/ws/module' ? wssModule.emit('connection', ws, req) : brancherCompanionNavigateur(ws, req)));
@@ -3990,7 +4039,9 @@ const clientMqtt = mqtt.connect(config.mqtt.url, {
   // Certificat du broker vérifié (mqtts://, wss://), sauf si MQTT_TLS_NON_VERIFIE=oui (certificat auto-signé)
   rejectUnauthorized: !config.mqtt.tlsNonVerifie,
 });
-const sujets = [config.mqtt.racine + '/#', ...config.mqtt.sujetsSupplementaires, ...(config.meshcore.actif ? [config.meshcore.racine + '/#'] : [])];
+// Sujet racine Meshtastic (et sujets supplémentaires, qui en sont des variantes) : coupés par MESHTASTIC=non,
+// symétrique à config.meshcore.racine ci-dessous coupé par MESHCORE=non
+const sujets = [...(config.meshtastic.actif ? [config.mqtt.racine + '/#', ...config.mqtt.sujetsSupplementaires] : []), ...(config.meshcore.actif ? [config.meshcore.racine + '/#'] : [])];
 const prefixeMc = config.meshcore.racine + '/';
 let compteurMc = { recus: 0, observations: 0, erreurs: 0 };
 // Décision { dans, pos } : pos = vrai quand elle repose sur la position connue de l'observateur (sûre), faux quand
@@ -4048,8 +4099,10 @@ function messageMc(topic, message) {
 }
 clientMqtt.on('connect', () => {
   statsMqtt.depuis = Date.now();
-  journal(`MQTT connecté à ${config.mqtt.url.replace(/\/\/[^@]*@/, '//')}, abonnement à ${sujets.join(', ')}`);
-  clientMqtt.subscribe(sujets, { qos: 0 });
+  // Cas limite (MESHTASTIC=non et MESHCORE=non) : aucun sujet à écouter, un SUBSCRIBE vide est refusé par certains
+  // brokers (et n'a de toute façon aucun sens) — on reste connecté, prêt pour une réactivation, sans s'abonner
+  if (sujets.length) { journal(`MQTT connecté à ${config.mqtt.url.replace(/\/\/[^@]*@/, '//')}, abonnement à ${sujets.join(', ')}`); clientMqtt.subscribe(sujets, { qos: 0 }); }
+  else journal(`MQTT connecté à ${config.mqtt.url.replace(/\/\/[^@]*@/, '//')}, aucun abonnement (MESHTASTIC=non et MESHCORE=non)`);
   diffuser({ genre: 'mqtt', connecte: true });
 });
 clientMqtt.on('close', () => { statsMqtt.depuis = null; diffuser({ genre: 'mqtt', connecte: false }); });
@@ -4070,8 +4123,12 @@ clientMqtt.on('message', (topic, message) => traiterMessageMqtt(topic, message))
 const brokersSup = config.mqtt.brokers.map((b) => {
   const etatB = { url: b.url.replace(/\/\/[^@]*@/, '//'), racine: b.racine || config.mqtt.racine, connecte: false, depuis: null, messages: 0, derniereErreur: null };
   const c = mqtt.connect(b.url, { clientId: 'carte-live-' + crypto.randomBytes(3).toString('hex'), reconnectPeriod: 10000, rejectUnauthorized: !config.mqtt.tlsNonVerifie });
-  const sujetsB = [etatB.racine + '/#', ...(config.meshcore.actif ? [config.meshcore.racine + '/#'] : [])];
-  c.on('connect', () => { Object.assign(etatB, { connecte: true, depuis: Date.now() }); journal(`MQTT supplémentaire connecté à ${etatB.url}, abonnement à ${sujetsB.join(', ')}`); c.subscribe(sujetsB, { qos: 0 }); });
+  const sujetsB = [...(config.meshtastic.actif ? [etatB.racine + '/#'] : []), ...(config.meshcore.actif ? [config.meshcore.racine + '/#'] : [])];
+  c.on('connect', () => {
+    Object.assign(etatB, { connecte: true, depuis: Date.now() });
+    if (sujetsB.length) { journal(`MQTT supplémentaire connecté à ${etatB.url}, abonnement à ${sujetsB.join(', ')}`); c.subscribe(sujetsB, { qos: 0 }); }
+    else journal(`MQTT supplémentaire connecté à ${etatB.url}, aucun abonnement (MESHTASTIC=non et MESHCORE=non)`);
+  });
   c.on('close', () => { etatB.connecte = false; etatB.depuis = null; });
   c.on('error', (e) => { etatB.derniereErreur = { message: e.message, heure: Date.now() }; });
   c.on('message', (topic, message) => { etatB.messages++; traiterMessageMqtt(topic, message); });
@@ -4092,6 +4149,9 @@ function traiterMessageMqtt(topic, message) {
       if ((compteurMc.horsPerimetre || 0) !== hors) nom = 'message MeshCore hors périmètre';
       return;
     }
+    // Garde défensive : on ne s'abonne plus au sujet Meshtastic si MESHTASTIC=non (voir « sujets » plus haut),
+    // mais un sujet supplémentaire mal réglé par l'administrateur pourrait quand même en livrer un
+    if (!config.meshtastic.actif) { nom = 'message Meshtastic ignoré (désactivé)'; return; }
     noterMessageMqtt(topic);
     traiterEnveloppeMt(topic, message);
   } finally { noterTache(nom, performance.now() - t0); }
@@ -4156,6 +4216,7 @@ function presetDuReseau() {
 }
 app.get('/api/autres-presets', (req, res) => {
   if (!exigerAdmin(req, res)) return;
+  if (!exigerMt(res)) return;
   const reseauP = presetDuReseau();
   const sentinelles = ecoutes.liste().meshtastic.filter((m) => m.connecte && m.preset && m.preset !== reseauP).map(({ hote, port, nom, preset, noeud }) => ({ hote, port, nom, preset, noeud }));
   res.set('Cache-Control', 'no-store').json({ preset: reseauP, noeuds: autresPresets.liste(reseauP, { jours: Math.min(365, Math.max(1, Number(req.query.jours) || 30)) }), sentinelles });
@@ -5209,7 +5270,7 @@ app.get('/api/diagnostic', async (req, res) => {
   const ajouter = (groupe, etat, titre, detail, action) => l.push({ groupe, etat, titre, detail: detail || '', action: action || null });
   const t = Date.now();
   // Carte MeshCore seule : vue MeshCore choisie, ou aucun paquet Meshtastic depuis 7 jours et aucun module Meshtastic
-  let mtAbsent = req.query.reseau === 'meshcore';
+  let mtAbsent = req.query.reseau === 'meshcore' || !config.meshtastic.actif;
   if (!mtAbsent) { try { mtAbsent = !sourceRadio.infos().connecte && !stockage.db.prepare('SELECT 1 FROM paquets WHERE heure >= ? LIMIT 1').get(t - 7 * 86400000); } catch { /* table absente */ } }
   // MQTT
   const mqttOk = !!statsMqtt.depuis;
@@ -5218,7 +5279,7 @@ app.get('/api/diagnostic', async (req, res) => {
   else {
     ajouter('MQTT', 'ok', 'Serveur MQTT connecté', `depuis ${Math.round((t - statsMqtt.depuis) / 60000)} min`);
     const age = statsMqtt.dernierMessage ? t - statsMqtt.dernierMessage : null;
-    if ((age == null || age > 15 * 60000) && mtAbsent) ajouter('MQTT', 'info', 'Pas de trafic Meshtastic', 'Normal si cette carte ne suit que MeshCore.');
+    if ((age == null || age > 15 * 60000) && mtAbsent) ajouter('MQTT', 'info', 'Pas de trafic Meshtastic', config.meshtastic.actif ? 'Normal si cette carte ne suit que MeshCore.' : 'Meshtastic désactivé (MESHTASTIC=non).');
     else if (age == null || age > 15 * 60000) ajouter('MQTT', 'attention', 'Aucun message Meshtastic reçu depuis 15 min', `La carte écoute ${config.mqtt.racine}/#. Vérifiez le sujet racine, et que des passerelles publient sur ce serveur (uplink activé sur leurs canaux).`, 'mqtt');
     else ajouter('MQTT', 'ok', 'Des messages Meshtastic arrivent', `dernier il y a ${Math.round(age / 1000)} s`);
   }
@@ -5547,13 +5608,18 @@ app.get('/fiche-papier', async (req, res) => {
   let rejoindrePage = null;
   try { rejoindrePage = await adhesion.publique(null); } catch { /* page non configurée */ }
 
-  // Nœuds Meshtastic connus (vue publique : positions des particuliers arrondies, jamais de canal ni de message)
+  // Nœuds Meshtastic connus (vue publique : positions des particuliers arrondies, jamais de canal ni de message),
+  // seulement si Meshtastic est activé sur cette carte (symétrique à MeshCore ci-dessous)
   const nomRole = (n) => `${e(n.nomLong || n.nomCourt || n.id)}${n.infrastructure ? ' <span class="relais">relais</span>' : ''}`;
   const posTxt = (n) => (n.lat == null || n.lon == null ? '–' : `${n.lat.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}, ${n.lon.toFixed(config.precisionPublique < 0 ? 5 : config.precisionPublique)}`);
-  const mt = stockage.q.noeuds.all().map((n) => reseau.vueNoeud(n, false, maintenant)).sort((a, b) => (b.dernierVu || 0) - (a.dernierVu || 0));
   const LIMITE = 400;
-  const mtTronque = mt.length > LIMITE;
-  const lignesMt = mt.slice(0, LIMITE).map((n) => [nomRole(n), e(n.roleFr), n.statut, posTxt(n), n.dernierVu ? h(n.dernierVu) : '–']);
+  let mtTronque = false, lignesMt = [], mtTotal = 0;
+  if (config.meshtastic.actif) {
+    const mt = stockage.q.noeuds.all().map((n) => reseau.vueNoeud(n, false, maintenant)).sort((a, b) => (b.dernierVu || 0) - (a.dernierVu || 0));
+    mtTotal = mt.length;
+    mtTronque = mt.length > LIMITE;
+    lignesMt = mt.slice(0, LIMITE).map((n) => [nomRole(n), e(n.roleFr), n.statut, posTxt(n), n.dernierVu ? h(n.dernierVu) : '–']);
+  }
 
   // Nœuds MeshCore connus (même règle de confidentialité), seulement si MeshCore est activé sur cette carte
   let lignesMc = [], mcTronque = false;
@@ -5594,8 +5660,7 @@ app.get('/fiche-papier', async (req, res) => {
 Édité le ${h(maintenant)}. <b>Ce document se périme</b> : les nœuds et leurs positions changent au fil du temps — réimprimez-le régulièrement.</p>
 <h2>Rejoindre le réseau radio</h2>
 ${sectionRejoindre}
-<h2>Nœuds Meshtastic connus${mtTronque ? ` (${LIMITE} plus récents sur ${mt.length})` : ` (${mt.length})`}</h2>
-${tableau(lignesMt)}
+${config.meshtastic.actif ? `<h2>Nœuds Meshtastic connus${mtTronque ? ` (${LIMITE} plus récents sur ${mtTotal})` : ` (${mtTotal})`}</h2>${tableau(lignesMt)}` : ''}
 ${config.meshcore && config.meshcore.actif ? `<h2>Nœuds MeshCore connus${mcTronque ? ` (${LIMITE} plus récents sur ${lignesMc.length})` : ` (${lignesMc.length})`}</h2>${tableau(lignesMc)}` : ''}
 <p class="note">Positions arrondies (comme sur la carte publique) : elles ne donnent pas l’adresse exacte d’un particulier.</p>
 </body></html>`);

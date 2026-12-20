@@ -59,6 +59,9 @@ const config = {
     // séparés par des virgules ; identifiant et mot de passe dans l'adresse (mqtts://nom:motdepasse@hote:8883)
     brokers: texte('MQTT_BROKERS_SUPPLEMENTAIRES').split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const [url, racine] = x.split('|'); return { url: url.trim(), racine: nettoyerRacine((racine || '').trim()) }; }).filter((b) => /^(mqtts?|wss?):\/\//.test(b.url)).slice(0, 5),
   },
+  // Interrupteur symétrique de celui de MeshCore (config.meshcore.actif) : MESHTASTIC=non coupe tout le trafic
+  // Meshtastic (abonnement MQTT, décodage, routes API, UI) pour une carte MeshCore seul (voir plus bas, ligne ~153).
+  meshtastic: { actif: texte('MESHTASTIC', 'oui') !== 'non' },
   canaux: lireCanaux(texte('CANAUX', 'LongFast=AQ==')),
   // Canaux dont les messages texte sont conservés (admin uniquement). Vide = tous les canaux déchiffrés.
   canauxTexte: texte('CANAUX_TEXTE').split(/[,;]/).map((s) => s.trim()).filter(Boolean),
@@ -93,6 +96,9 @@ const config = {
     // Fond de carte par défaut : sombre, plan, plan-sombre, photos ou topo (chaque visiteur peut en changer)
     fond: ({ sombre: 'Sombre', plan: 'Plan IGN', 'plan-sombre': 'Plan IGN sombre', photos: 'Photos aériennes IGN', topo: 'Topographique', topographique: 'Topographique' })[texte('CARTE_FOND', 'sombre').toLowerCase()] || 'Sombre',
     // Réseaux proposés : les-deux, meshtastic ou meshcore (masque les boutons de l'autre réseau)
+    // Choix fait en cas de contradiction avec MESHTASTIC=non ou MESHCORE=non (interrupteurs ci-dessous) : un réseau
+    // désactivé l'emporte toujours sur ce réglage d'affichage (voir statut diffusé au navigateur dans server.js,
+    // la carte ne peut pas « proposer » un réseau dont elle n'écoute plus le trafic).
     reseaux: ['les-deux', 'meshtastic', 'meshcore'].includes(texte('CARTE_RESEAUX', 'les-deux').toLowerCase()) ? texte('CARTE_RESEAUX', 'les-deux').toLowerCase() : 'les-deux',
     // Couches masquées par défaut (Couches ▾) : sommets, routiers, rf, voisinage, traceroute, animations, federation, releves
     couchesMasquees: texte('CARTE_COUCHES_MASQUEES').toLowerCase().split(/[,;\s]+/).filter(Boolean),
@@ -267,6 +273,8 @@ function appliquerReglages(r) {
       if (Number.isInteger(c.maxParMinute) && c.maxParMinute >= 5 && c.maxParMinute <= 600) config.meshcore.corescope.maxParMinute = c.maxParMinute;
     }
   }
+  // Interrupteur Meshtastic : réglage minimal symétrique à r.meshcore.actif ci-dessus (voir page Réglages)
+  if (r.meshtastic && typeof r.meshtastic === 'object' && typeof r.meshtastic.actif === 'boolean') config.meshtastic.actif = r.meshtastic.actif;
 }
 try {
   config.reglages = JSON.parse(fs.readFileSync(config.fichierReglages, 'utf8'));
@@ -281,6 +289,15 @@ try {
       appliquerReglages(config.reglages);
     } catch { console.error(new Date().toISOString(), '[Réglages] aucune copie utilisable : valeurs du fichier .env'); }
   }
+}
+// Cas limite de configuration : les deux réseaux coupés en même temps (que ce soit par le .env, MESHTASTIC=non
+// et MESHCORE=non, ou par les réglages enregistrés depuis la page d'administration) laisseraient la carte tourner
+// sans traiter la moindre trame radio, pour un visiteur qui verrait une carte vide sans explication. C'est traité
+// comme une erreur de configuration plutôt que comme un choix voulu : les deux réseaux sont réactivés d'office.
+if (!config.meshtastic.actif && !config.meshcore.actif) {
+  config.meshtastic.actif = true;
+  config.meshcore.actif = true;
+  console.error(new Date().toISOString(), '[Réglages] MESHTASTIC=non et MESHCORE=non en même temps : configuration invalide (les deux réseaux ne peuvent pas être coupés ensemble), les deux ont été réactivés automatiquement.');
 }
 config.lireCanaux = lireCanaux;
 

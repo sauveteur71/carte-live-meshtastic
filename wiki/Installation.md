@@ -546,6 +546,8 @@ Affichage par défaut (facultatif) :
 |---|---|---|
 | `CARTE_FOND` | fond de carte au premier affichage | `sombre` (défaut), `plan`, `plan-sombre`, `photos`, `topo` |
 | `CARTE_RESEAUX` | réseaux proposés | `les-deux` (défaut), `meshtastic`, `meshcore` : le choix Meshtastic / MeshCore / Les deux disparaît |
+| `MESHTASTIC` | active le trafic Meshtastic (MQTT, décodage, routes et interface) | `oui` (défaut), `non` pour une carte MeshCore seul — coupe aussi le conteneur `client-meshtastic` (voir ci-dessous) |
+| `MESHCORE` | active le trafic MeshCore (MQTT, décodage, routes et interface) | `oui` (défaut), `non` pour une carte Meshtastic seul |
 | `MESHCORE_RADIO_ATTENDUE` | réglage radio attendu du companion MeshCore (avertissement s'il diffère) | `869.618,62.5,8,8` (défaut), ou `non` pour ne jamais avertir |
 | `CARTE_COUCHES_MASQUEES` | couches masquées au départ | ex. `sommets` (points hauts et sites proposés), `routiers`, `animations`… |
 | `BANDEAU_MONDE` / `BANDEAU_MONDE_URL` | bandeau anglais « Switch to the world map » pour les visiteurs dont le navigateur n'est pas en français | `non` (défaut) ou `oui` ; adresse `http(s)://…` de la carte monde (vide = édition monde sur GitHub) |

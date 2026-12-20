@@ -10,7 +10,12 @@ function creerExports({ config, stockage, reseau, reseauMc, maintenance, santeCa
     const h = String(req.headers.authorization || '');
     return req.query.jeton === j || h === 'Bearer ' + j;
   };
+  // correction (audit MESHTASTIC=non) : ces exports (GeoJSON, GPX, KML) ne lisent que des données Meshtastic —
+  // sans cette garde, un visiteur ayant le jeton d'export verrait encore la position des nœuds Meshtastic d'avant
+  // la désactivation, alors que la carte ne les écoute plus. Un seul point de garde : les quatre exports qui s'en
+  // servent (noeudsGeoJSON, liensGeoJSON, relaisGpx, reseauKml) se retrouvent donc tous vides.
   const noeudsVisibles = () => {
+    if (!config.meshtastic.actif) return [];
     const maintenant = Date.now();
     return stockage.q.noeuds.all().map((n) => reseau.vueNoeud(n, false, maintenant)).filter((n) => n.lat != null);
   };
@@ -36,7 +41,9 @@ function creerExports({ config, stockage, reseau, reseauMc, maintenance, santeCa
   }
 
   function resume() {
-    const st = reseau.statistiques();
+    // correction (audit MESHTASTIC=non) : st (compteurs Meshtastic) n'était pas gardé, contrairement à
+    // meshcoreActifs juste en dessous (déjà conditionné par config.meshcore.actif) — asymétrie corrigée.
+    const st = config.meshtastic.actif ? reseau.statistiques() : { actifs: null, passerellesEnLigne: null, paquetsMinute: null, canalMoyen: null, canalMax: null };
     const al = alertes();
     let couverture = null;
     try { const c = relief.classement(); couverture = c && c.reseauActuel ? c.reseauActuel.pct : null; } catch { /* relief pas prêt */ }
@@ -80,7 +87,9 @@ function creerExports({ config, stockage, reseau, reseauMc, maintenance, santeCa
     // Nœuds surveillés (relais, passerelles, nœuds suivis) : un relevé par nœud, pour alerter depuis Prometheus /
     // Alertmanager quand l'un d'eux se tait (même principe que mesh-metrics)
     const t = Date.now();
-    const mt = stockage.q.noeuds.all().filter((n) => reseau.estSurveille(n));
+    // correction (audit MESHTASTIC=non) : même garde que meshcore_actifs plus haut ; mt restait rempli de nœuds
+    // Meshtastic surveillés même carte désactivée.
+    const mt = config.meshtastic.actif ? stockage.q.noeuds.all().filter((n) => reseau.estSurveille(n)) : [];
     const lt = (n) => `{reseau="meshtastic",id="${e(n.id)}",nom="${e(n.nom_long || n.nom_court || n.id)}",role="${e(n.role || '')}"}`;
     let mc = [];
     try { if (config.meshcore.actif) mc = reseauMc.surveilles(adminMc ? adminMc.memorises() : []); } catch { /* MeshCore pas prêt */ }
