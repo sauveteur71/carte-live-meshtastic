@@ -9463,6 +9463,10 @@ function rendreBandeauDonateurs() {
     b.className = 'bandeau-donateurs';
     b.setAttribute('role', 'status');
     document.body.appendChild(b);
+    // Tablette : la mention des sources sous la carte peut passer sur deux lignes (polices du système, couches de
+    // relief ajoutées…) ; le bandeau se place au-dessus d'elle, quelle que soit sa hauteur (voir style.css)
+    const attrib = document.querySelector('.leaflet-control-attribution');
+    if (attrib) { const maj = () => document.documentElement.style.setProperty('--h-attribution', attrib.offsetHeight + 'px'); maj(); if (window.ResizeObserver) new ResizeObserver(maj).observe(attrib); }
     minuterieDon = setInterval(() => { don.index = (don.index + 1) % don.liste.length; afficher(); }, 8000);
   }
   if (b.dataset.liens !== liens) {
