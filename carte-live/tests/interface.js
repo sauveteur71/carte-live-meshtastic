@@ -173,7 +173,7 @@ async function essaiCarteFrancais(contexte) {
   });
   await capture(page, 'couverture-plis');
   await page.evaluate(() => { etat.relief = window.__relief; });
-  if (plis && plis.nb === 4 && plis.ouverts === 'bloc-plan' && plis.memo === true && plis.rouvert) ok('onglet Couverture : 4 blocs repliables, le plan ouvert par défaut, choix gardé, bloc rouvert par la recherche');
+  if (plis && plis.nb === 5 && plis.ouverts === 'bloc-plan' && plis.memo === true && plis.rouvert) ok('onglet Couverture : 5 blocs repliables (dont l’étude par commune), le plan ouvert par défaut, choix gardé, bloc rouvert par la recherche');
   else if (!plis) console.log('  – blocs repliables de l’onglet Couverture : non vérifiés (relief pas encore chargé dans cet essai)');
   else ko('blocs repliables de l’onglet Couverture : ' + JSON.stringify(plis));
   await groupe('reseau');

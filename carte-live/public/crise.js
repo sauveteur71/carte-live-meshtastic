@@ -177,8 +177,12 @@ function dessinerPolygone(fini) {
   carte.on('click', clic); document.addEventListener('keydown', touche);
 }
 // ---- Rapprochement avec les waypoints Meshtastic/MeshCore (géorepérage natif du protocole) --------------------
-// Le protobuf Waypoint de Meshtastic ne porte ni rayon ni contour : un point de passage reste un point. Le
-// rapprochement se fait donc ici, côté interface :
+// Le protobuf Waypoint de Meshtastic porte bien un rayon et un contour depuis geofence_radius (9) et
+// bounding_box (10) (plus notify_on_enter/exit, 11/12) — mais ce sont des champs de géorepérage côté
+// réception (alerte si un nœud suivi entre/sort), pas une forme dessinée que les autres applis Meshtastic
+// savent afficher : rien ne garantit qu'une appli tierce les lise ou les montre sur une carte. On continue
+// donc à coder notre propre forme (cercle/polygone) via le texte et une polyline de contour, convention relue
+// par nos cartes sœurs ; le rapprochement se fait ici, côté interface :
 // - un waypoint (signalement) devient un secteur : zone déjà connue (signalement « zone » créé sur cette carte,
 //   avec son contour) → polygone repris tel quel ; simple point ou tronçon → cercle, rayon à saisir ;
 // - un secteur devient un waypoint : cercle ou polygone approchés par une zone (polygone), envoyés par le même

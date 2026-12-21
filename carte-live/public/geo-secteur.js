@@ -11,8 +11,10 @@
     return { lat: la / points.length, lon: lo / points.length };
   }
   // Contour approchant un cercle (n sommets régulièrement espacés), pour l'envoyer comme zone de signalement :
-  // le protobuf Waypoint de Meshtastic ne porte pas de rayon, seulement un point. Formule du cercle de rayon
-  // constant sur la sphère (cf. distanceLimite/secteurs.js pour la distance inverse).
+  // le protobuf Waypoint a bien un rayon natif (geofence_radius) mais c'est un champ de géorepérage pour la
+  // réception (alerte d'entrée/sortie), pas une forme garantie affichée par les autres applis ; on préfère donc
+  // notre propre contour en polyline, repris par nos cartes sœurs. Formule du cercle de rayon constant sur la
+  // sphère (cf. distanceLimite/secteurs.js pour la distance inverse).
   function pointsCercle(centre, rayon, n = 24) {
     const lat0 = centre.lat * RAD, d = rayon / R;
     const pts = [];

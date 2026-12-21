@@ -199,9 +199,20 @@ function decoderCharge(portnum, payload) {
         const lat = w.latitudeI != null ? coord(w.latitudeI) : null, lon = w.longitudeI != null ? coord(w.longitudeI) : null;
         // correction (sécurité I5) : nom/description bornés (waypoint forgé)
         const nom = w.name ? String(w.name).slice(0, 40) : '', description = w.description ? String(w.description).slice(0, 240) : '';
+        // Géorepérage natif (geofence_radius 9, bounding_box 10, notify_on_enter/exit 11/12) : capté mais pas
+        // affiché pour l'instant — ce sont des champs d'alerte à la réception, pas une forme garantie dessinée
+        // par les autres applis (voir le commentaire dans crise.js/geo-secteur.js).
+        const geofenceRayon = w.geofenceRadius ? w.geofenceRadius >>> 0 : 0;
+        const bb = w.boundingBox || null;
+        const geofenceContour = bb ? {
+          sud: coord(bb.latitudeSouthI), nord: coord(bb.latitudeNorthI), ouest: coord(bb.longitudeWestI), est: coord(bb.longitudeEastI),
+        } : null;
         return {
           resume: nom || 'Point de repère',
-          pointRepere: { id: w.id >>> 0, lat, lon, expire: w.expire || 0, nom, description, icone: w.icon || 0, verrou: w.lockedTo || 0 },
+          pointRepere: {
+            id: w.id >>> 0, lat, lon, expire: w.expire || 0, nom, description, icone: w.icon || 0, verrou: w.lockedTo || 0,
+            geofenceRayon, geofenceContour, alerteEntree: !!w.notifyOnEnter, alerteSortie: !!w.notifyOnExit,
+          },
         };
       }
       case 67: {
